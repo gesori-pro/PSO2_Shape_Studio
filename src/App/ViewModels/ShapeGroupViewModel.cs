@@ -42,6 +42,16 @@ public sealed class ShapeGroupViewModel : INotifyPropertyChanged
 
     public ShapeGroupDefinition Definition { get; }
     public string Key { get; }
+    public string? Section { get; private set; }
+    public bool HasSection => Section is not null;
+
+    public void SetSection(string? section)
+    {
+        if (Section == section) return;
+        Section = section;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Section)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasSection)));
+    }
     public string Label => AppLocalizer.ShapeName(_language, Key, _defaultLabel);
     public string ScaleLabel => AppLocalizer.Text(_language, AppText.Scale);
     public string PositionLabel => AppLocalizer.Text(_language, AppText.Position);

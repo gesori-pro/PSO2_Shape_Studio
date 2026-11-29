@@ -2,6 +2,7 @@ using System.Numerics;
 using AquaModelLibrary.Data.DataTypes.SetLengthStrings;
 using AquaModelLibrary.Data.PSO2.Aqua;
 using AquaModelLibrary.Data.PSO2.Aqua.AquaMotionData;
+using AquaModelLibrary.Helpers.MathHelpers;
 using Pso2ShapeStudio.Formats;
 
 namespace Pso2ShapeStudio.Rigging;
@@ -64,7 +65,9 @@ public sealed class ShapeAdjustFile
             profile[group.Key] = new ShapeValue(
                 entry.Scale ?? Vector3.One,
                 entry.Position ?? Vector3.Zero,
-                entry.Rotation is { } rotation ? QuaternionToEulerDegrees(rotation) : Vector3.Zero);
+                entry.Rotation is { } rotation
+                    ? MathExtras.QuaternionToEulerOld(Quaternion.Normalize(rotation))
+                    : Vector3.Zero);
         }
 
         return profile;
@@ -75,6 +78,30 @@ public sealed class ShapeAdjustFile
         ShapeProfile profile,
         IReadOnlyDictionary<int, ShapeAdjustment>? carried = null,
         IReadOnlyList<ShapeGroupDefinition>? groups = null)
+    {
+        return Build(skeleton.Bones.ToDictionary(b => b.Index, b => b.Name), profile, carried, groups);
+    }
+
+    // A standalone shape supplies its own node names. General animation AQM
+    // files can have different timelines or node counts than this writer.
+    public IReadOnlyDictionary<int, string>? StandaloneNodeNames()
+    {
+        if (Variant != 0x10002 || EndFrame != 1 || Motion.motionKeys.Count != NodeCount) return null;
+        var names = new Dictionary<int, string>();
+        for (var index = 0; index < Motion.motionKeys.Count; index++)
+        {
+            var segment = Motion.motionKeys[index].mseg;
+            var id = segment.nodeId >= 0 ? segment.nodeId : index;
+            if (id >= NodeCount || !names.TryAdd(id, segment.nodeName.GetString())) return null;
+        }
+        return names;
+    }
+
+    public static ShapeAdjustFile Build(
+        IReadOnlyDictionary<int, string> nodeNames,
+        ShapeProfile profile,
+        IReadOnlyDictionary<int, ShapeAdjustment>? carried,
+        IReadOnlyList<ShapeGroupDefinition>? groups)
     {
         var adjusted = carried?.ToDictionary(pair => pair.Key, pair => pair.Value) ?? [];
         foreach (var group in groups ?? ShapeSliders.Groups)
@@ -163,7 +190,7 @@ public sealed class ShapeAdjustFile
 
         for (var index = 0; index < NodeCount; index++)
         {
-            var name = index < skeleton.Bones.Count ? skeleton.Bones[index].Name : $"node{index}";
+            var name = nodeNames.GetValueOrDefault(index) ?? $"node{index}";
             var node = new KeyData
             {
                 mseg = new MSEG
@@ -293,7 +320,7 @@ public sealed class ShapeAdjustFile
         if (values.Count > 1)
         {
             key.frameTimings.Add(0);
-            key.frameTimings.Add(0x10);
+            key.frameTimings.Add((uint)key.GetTimeMultiplier());
         }
 
         return key;
@@ -306,20 +333,10 @@ public sealed class ShapeAdjustFile
             return Enumerable.Repeat(0, key.vector4Keys.Count).ToArray();
         }
 
-        var multiplier = (key.dataType & 0x80) != 0 ? 0x100 : 0x10;
+        var multiplier = key.GetTimeMultiplier();
         return key.frameTimings.Select(value => (int)value / multiplier).ToArray();
     }
 
     private static float SafeDivide(float numerator, float denominator) =>
         MathF.Abs(denominator) > 1e-9f ? numerator / denominator : 1f;
-
-    private static Vector3 QuaternionToEulerDegrees(Quaternion quaternion)
-    {
-        var q = Quaternion.Normalize(quaternion);
-        var x = MathF.Atan2(2f * (q.W * q.X + q.Y * q.Z), 1f - 2f * (q.X * q.X + q.Y * q.Y));
-        var sineY = Math.Clamp(2f * (q.W * q.Y - q.Z * q.X), -1f, 1f);
-        var y = MathF.Asin(sineY);
-        var z = MathF.Atan2(2f * (q.W * q.Z + q.X * q.Y), 1f - 2f * (q.Y * q.Y + q.Z * q.Z));
-        return new Vector3(x, y, z) * (180f / MathF.PI);
-    }
 }

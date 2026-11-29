@@ -7,7 +7,7 @@ PSO2:NGS character body shapes with outfit shape-adjust AQM files (`_sa.aqm`).
 It provides a model preview and sliders for applying, editing, and saving those
 post-adjustments without using Blender.
 
-> **Current version:** [1.5.1](https://github.com/gesori-pro/PSO2_Shape_Studio/releases/tag/v1.5.1).
+> **Current version:** [1.6.0](https://github.com/gesori-pro/PSO2_Shape_Studio/releases/tag/v1.6.0).
 > Download the latest self-contained Windows x64 build from the release page.
 
 ## Features
@@ -51,7 +51,7 @@ post-adjustments without using Blender.
 - Show or hide the ornament parts included in supported Basewear and Outerwear models.
 - Settle an outfit's FLTD cloth bones under gravity to preview how the garment hangs when the character stands still, and optionally settle it in the character creator's idle pose so it matches what the game shows there.
 - The demo lighting preview now adds a shadow map and screen-space ambient occlusion, so contact shadows and creases read the way they do in the character creator.
-- The sidebar is split into Shape, Models and View tabs, which keeps each panel short enough to use without scrolling past the controls you need.
+- Select a bone group on the left to see its location in the 3D preview and edit its scale, position, and rotation on the right. **Open model files…** opens the game catalog. Choose **Open local files…** there to browse extracted files.
 - Switch the application UI between English (Global), Japanese, Korean, Simplified Chinese, and Traditional Chinese.
 - Add or override interface languages with contributor-friendly JSON files. See
   [Localization guide](LOCALIZATION.md).
@@ -89,7 +89,7 @@ below repack the archive with the community ICE tool
 [Zamboni](https://github.com/Shadowth117/Zamboni).
 
 1. **Save under the original entry name.** Load the outfit first, then use
-   *Save _sa.aqm…* — the dialog suggests the correct name derived from the
+   *Save AQM…* — the dialog suggests the correct name derived from the
    loaded model (for example `pl_rbd_201630_bw.aqp` →
    `pl_rbd_201630_bw_sa.aqm`). Keep that name; a file saved under any other
    name will not replace anything.

@@ -14,7 +14,8 @@ public sealed record GameModelArchive(
     byte[]? ShapeAdjustData,
     int EntryCount,
     int DdsCount,
-    byte[]? ClothData = null);
+    byte[]? ClothData = null,
+    string? ShapeAdjustName = null);
 
 public static class ModelArchiveLoader
 {
@@ -75,7 +76,8 @@ public static class ModelArchiveLoader
             shapeEntry?.Data,
             entries.Count,
             textures.Count,
-            clothEntry?.Data);
+            clothEntry?.Data,
+            shapeEntry?.Name);
     }
 
     private static string Extension(string name) => Path.GetExtension(name).ToLowerInvariant();

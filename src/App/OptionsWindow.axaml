@@ -66,7 +66,7 @@
                         <CheckBox Content="{Binding Label}" IsChecked="{Binding Enabled}" />
                         <TextBlock Grid.Column="1" Text="{Binding Bones}"
                                    Foreground="{DynamicResource SecondaryTextBrush}"
-                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                   TextWrapping="Wrap" VerticalAlignment="Center" />
                       </Grid>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>

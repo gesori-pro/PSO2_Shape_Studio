@@ -11,7 +11,7 @@ public sealed partial class ModelViewport
     private const float DefaultYaw = -0.55f;
     private const float DefaultPitch = 0.08f;
     private const float DefaultDistance = 2.6f;
-    private static readonly Vector3 DefaultFocus = new(0, 1.0f, 0);
+    private static readonly Vector3 DefaultFocus = new(0, 0.83f, 0);
 
     private Vector3 _focus = DefaultFocus;
     private float _yaw = DefaultYaw;
@@ -119,6 +119,21 @@ public sealed partial class ModelViewport
             _distance,
             _modelYaw,
             _pointerMode.ToString()));
+
+    private Matrix4x4 ModelTransform() => Matrix4x4.CreateRotationY(_modelYaw) *
+        Matrix4x4.CreateTranslation(0f, Volatile.Read(ref _groundLift), 0f);
+
+    public Point? ProjectBone(Vector3 world)
+    {
+        var size = Bounds.Size;
+        if (size.Width <= 0 || size.Height <= 0) return null;
+        var clip = Vector4.Transform(new Vector4(world, 1),
+            ModelTransform() * BuildViewProjection((float)(size.Width / size.Height)));
+        if (clip.W <= 0 || clip.Z < 0 || clip.Z > clip.W ||
+            Math.Abs(clip.X) > clip.W || Math.Abs(clip.Y) > clip.W) return null;
+        return new Point((1 + clip.X / clip.W) * size.Width / 2,
+            (1 - clip.Y / clip.W) * size.Height / 2);
+    }
 
     private Matrix4x4 BuildViewProjection(float aspect)
     {

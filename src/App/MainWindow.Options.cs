@@ -15,13 +15,17 @@ public partial class MainWindow : Window
 
     private void RebuildSliderGroups()
     {
+        var selectedKey = (GroupList.SelectedItem as ShapeGroupViewModel)?.Key;
         var previousDefinitions = SliderGroups.ToDictionary(
             editor => editor.Key,
             editor => editor.Definition,
             StringComparer.OrdinalIgnoreCase);
         var nodeIds = _skeleton?.Bones
             .Where(bone => bone.Index < ShapeAdjustFile.NodeCount)
-            .ToDictionary(bone => bone.Name, bone => bone.Index, StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(bone => bone.Name, bone => bone.Index, StringComparer.OrdinalIgnoreCase)
+            ?? _document.Nodes?.Where(node => node.Key < ShapeAdjustFile.NodeCount)
+                .GroupBy(node => node.Value, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First().Key, StringComparer.OrdinalIgnoreCase);
         var customGroups = _customShapeGroups.Select(group => new CustomShapeGroupDefinition(
             group.Key,
             group.Label,
@@ -69,6 +73,7 @@ public partial class MainWindow : Window
             editor.ValueChanged += SliderValueChanged;
             SliderGroups.Add(editor);
         }
+        RefreshGroupList(selectedKey);
     }
 
     private void ApplyDefaultSkinColors()
@@ -159,16 +164,16 @@ public partial class MainWindow : Window
     private void RestoreSidebarWidth(double? width)
     {
         var value = double.IsFinite(width ?? double.NaN) ? width!.Value : 420;
-        RootLayout.ColumnDefinitions[0].Width = new GridLength(
-            Math.Clamp(value, 320, 760),
+        RootLayout.ColumnDefinitions[3].Width = new GridLength(
+            Math.Clamp(value, 400, 760),
             GridUnitType.Pixel);
     }
 
     private double CurrentSidebarWidth()
     {
-        var column = RootLayout.ColumnDefinitions[0];
-        return column.ActualWidth >= 320
+        var column = RootLayout.ColumnDefinitions[3];
+        return column.ActualWidth >= 400
             ? column.ActualWidth
-            : Math.Clamp(column.Width.Value, 320, 760);
+            : Math.Clamp(column.Width.Value, 400, 760);
     }
 }

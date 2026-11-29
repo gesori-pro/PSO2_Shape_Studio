@@ -95,10 +95,11 @@ public partial class MainWindow : Window
         DataContext = this;
         InitializeComponent();
         Title = $"PSO2 Shape Studio {DisplayVersion}";
-        VersionText.Text = $"v{DisplayVersion}";
+        InitializeWorkbench();
         _shapeEditTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
         _shapeEditTimer.Tick += (_, _) => CommitPendingShapeEdit();
         RebuildSliderGroups();
+        ApplyBackgroundSelection();
         Viewport.SetCharacterColors(_characterColors);
         Viewport.SetCharacterSurface(_characterSurface);
         LanguageComboBox.ItemsSource = AppLocalizer.AvailableLanguages;
@@ -108,7 +109,7 @@ public partial class MainWindow : Window
             RoutingStrategies.Tunnel,
             handledEventsToo: true);
         LanguageComboBox.SelectedIndex = LanguageIndex(_language);
-        ApplyLanguage(initializeDataState: true);
+        ApplyLanguage();
         LanguageComboBox.SelectionChanged += LanguageChanged;
         DemoLightingCheckBox.Click += (_, _) => Viewport.SetDemoLighting(DemoLightingCheckBox.IsChecked == true);
         ClothPhysicsCheckBox.Click += (_, _) =>
@@ -160,7 +161,8 @@ public partial class MainWindow : Window
         SkinType2ComboBox.SelectionChanged += SkinType2Changed;
         Viewport.SetLanguage(_language);
 
-        OpenFilesButton.Click += OpenFiles;
+        OpenFilesButton.Click += ShowModelPicker;
+        OpenLocalFilesButton.Click += OpenFiles;
         LoadCharacterButton.Click += LoadCharacter;
         LoadAqmButton.Click += LoadAqm;
         SaveAqmButton.Click += SaveAqm;
@@ -175,7 +177,7 @@ public partial class MainWindow : Window
         ModelSearchResultsList.DoubleTapped += LoadSearchResult;
         ModelSearchBox.KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Enter)
+            if (e.Key == Key.Enter && SearchModelsButton.IsEnabled)
             {
                 SearchModels(null, new RoutedEventArgs());
                 e.Handled = true;
@@ -215,6 +217,7 @@ public partial class MainWindow : Window
                 StatusText.Text = message;
             }
         };
+        UpdateCommandAvailability();
         WireDiagnosticHooks();
         DragDrop.SetAllowDrop(this, true);
         DragDrop.AddDropHandler(this, FilesDropped);
@@ -310,7 +313,7 @@ public partial class MainWindow : Window
         _applyingLanguage = true;
         LanguageComboBox.SelectedIndex = LanguageIndex(language);
         _applyingLanguage = false;
-        ApplyLanguage(initializeDataState: false);
+        ApplyLanguage();
     }
 
     private static int LanguageIndex(AppLanguage language)
@@ -330,10 +333,11 @@ public partial class MainWindow : Window
         return 0;
     }
 
-    private void ApplyLanguage(bool initializeDataState)
+    private void ApplyLanguage()
     {
-        SubtitleText.Text = L(AppText.Subtitle);
+        LocalizeWorkbench();
         OpenFilesButton.Content = L(AppText.OpenModels);
+        OpenLocalFilesButton.Content = L(AppText.OpenLocalModelFiles);
         GameDataExpander.Header = L(AppText.GameDataHeader);
         SelectDataFolderButton.Content = L(AppText.SelectGameFolder);
         BuildCatalogButton.Content = L(AppText.RefreshCache);
@@ -347,7 +351,6 @@ public partial class MainWindow : Window
         SkinTexturesHeaderText.Text = L(AppText.SkinTextures);
         SkinType1Label.Text = L(AppText.SkinType1);
         SkinType2Label.Text = L(AppText.SkinType2);
-        ShapeSlidersHeaderText.Text = L(AppText.ShapeSliders);
         LoadCharacterButton.Content = L(AppText.LoadCharacter);
         LoadAqmButton.Content = L(AppText.LoadAqm);
         ResetShapeButton.Content = L(AppText.ResetShape);
@@ -359,7 +362,7 @@ public partial class MainWindow : Window
         ClothPhysicsCheckBox.Content = L(AppText.ClothPhysics);
         ToolTip.SetTip(ClothPhysicsCheckBox, L(AppText.ClothPhysicsTip));
         ClothIdleCheckBox.Content = L(AppText.ClothIdlePose);
-        ShapeTab.Header = L(AppText.TabShape);
+        ShapeTab.Header = L(AppText.BoneEditor);
         ModelsTab.Header = L(AppText.TabModels);
         ViewTab.Header = L(AppText.TabView);
         LanguageLabel.Text = L(AppText.LanguageLabel);
@@ -404,6 +407,8 @@ public partial class MainWindow : Window
             skin.SetLanguage(_language);
         }
 
+        RefreshGroupList();
+        RefreshWorkbench();
         Viewport.SetLanguage(_language);
         if (_lastStatistics is not null)
         {
@@ -415,7 +420,7 @@ public partial class MainWindow : Window
             DataFolderValidationText.Text = L(AppText.CacheReadyInline, _catalog.RecordCount);
             StatusText.Text = L(AppText.CacheReadyStatus, _catalog.RecordCount);
         }
-        else if (initializeDataState)
+        else if (_dataLocator is null)
         {
             DataFolderText.Text = L(AppText.DataFolderUnspecified);
             DataFolderValidationText.Text = L(AppText.DataFolderHelp);
@@ -556,9 +561,10 @@ public partial class MainWindow : Window
     {
         var enabled = _skeleton is not null;
         LoadCharacterButton.IsEnabled = enabled;
-        LoadAqmButton.IsEnabled = enabled;
-        SaveAqmButton.IsEnabled = enabled;
-        ResetShapeButton.IsEnabled = enabled;
+        LoadAqmButton.IsEnabled = true;
+        SaveAqmButton.IsEnabled = enabled || _document.Nodes is not null;
+        ResetShapeButton.IsEnabled = enabled || _document.Nodes is not null;
+        RefreshWorkbench();
     }
 
     private sealed record LoadResult(
@@ -568,11 +574,12 @@ public partial class MainWindow : Window
         CharacterColorPalette? Colors,
         CharacterSurfaceSettings? Surface,
         ShapeAdjustFile? ShapeAdjust,
+        string? ShapeName,
         int ArchiveEntryCount,
         int ArchiveDdsCount,
         ClothSimulation? Cloth,
         string? ClothProblem,
         byte[]? ClothData);
 
-    private sealed record ShapeHistoryState(ShapeProfile Profile, ShapeAdjustFile? ShapeAdjust);
+    private sealed record ShapeHistoryState(ShapeProfile Profile, ShapeAdjustFile? ShapeAdjust, AqmDocument Document);
 }

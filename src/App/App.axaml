@@ -132,29 +132,29 @@
                     <SolidColorBrush x:Key="ExpanderContentBorderBrush">#E2E8F0</SolidColorBrush>
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
-                    <SolidColorBrush x:Key="SidebarBackgroundBrush">#151923</SolidColorBrush>
-                    <SolidColorBrush x:Key="PanelSurfaceBrush">#0E1118</SolidColorBrush>
-                    <SolidColorBrush x:Key="PanelBorderBrush">#303747</SolidColorBrush>
-                    <SolidColorBrush x:Key="SidebarTextBrush">#F2F5FA</SolidColorBrush>
-                    <SolidColorBrush x:Key="SecondaryTextBrush">#9CA8BD</SolidColorBrush>
-                    <SolidColorBrush x:Key="MutedTextBrush">#8792A6</SolidColorBrush>
-                    <SolidColorBrush x:Key="SectionTextBrush">#C9D2E0</SolidColorBrush>
+                    <SolidColorBrush x:Key="SidebarBackgroundBrush">#282C29</SolidColorBrush>
+                    <SolidColorBrush x:Key="PanelSurfaceBrush">#202422</SolidColorBrush>
+                    <SolidColorBrush x:Key="PanelBorderBrush">#484E48</SolidColorBrush>
+                    <SolidColorBrush x:Key="SidebarTextBrush">#E4E6E0</SolidColorBrush>
+                    <SolidColorBrush x:Key="SecondaryTextBrush">#B8BDB7</SolidColorBrush>
+                    <SolidColorBrush x:Key="MutedTextBrush">#9DA49D</SolidColorBrush>
+                    <SolidColorBrush x:Key="SectionTextBrush">#CDD2CB</SolidColorBrush>
                     <SolidColorBrush x:Key="AxisTextBrush">#AEB9CA</SolidColorBrush>
-                    <SolidColorBrush x:Key="StatusBackgroundBrush">#10141C</SolidColorBrush>
+                    <SolidColorBrush x:Key="StatusBackgroundBrush">#1D211F</SolidColorBrush>
                     <SolidColorBrush x:Key="StatusTextBrush">#B9C2D0</SolidColorBrush>
                     <SolidColorBrush x:Key="StatisticsTextBrush">#7F8CA3</SolidColorBrush>
-                    <SolidColorBrush x:Key="CardBackgroundBrush">#1B202B</SolidColorBrush>
-                    <SolidColorBrush x:Key="CardBorderBrush">#2A3140</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentButtonBackground">#3B6FE0</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver">#4C7EEA</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentButtonBackgroundPressed">#2F5BC0</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentButtonForeground">#FFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentButtonForegroundPointerOver">#FFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentButtonForegroundPressed">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="CardBackgroundBrush">#2C312D</SolidColorBrush>
+                    <SolidColorBrush x:Key="CardBorderBrush">#454B46</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentButtonBackground">#DAB985</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver">#E6C795</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentButtonBackgroundPressed">#C6A575</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentButtonForeground">#25291F</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentButtonForegroundPointerOver">#25291F</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentButtonForegroundPressed">#25291F</SolidColorBrush>
                     <SolidColorBrush x:Key="ExpanderHeaderBackground">Transparent</SolidColorBrush>
                     <SolidColorBrush x:Key="ExpanderHeaderBorderBrush">Transparent</SolidColorBrush>
                     <SolidColorBrush x:Key="ExpanderContentBackground">Transparent</SolidColorBrush>
-                    <SolidColorBrush x:Key="ExpanderContentBorderBrush">#2A3140</SolidColorBrush>
+                    <SolidColorBrush x:Key="ExpanderContentBorderBrush">#454B46</SolidColorBrush>
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>

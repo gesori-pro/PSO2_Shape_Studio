@@ -357,8 +357,7 @@ public sealed partial class ModelViewport : OpenGlControlBase
             var viewProjection = BuildViewProjection(width / (float)height);
             var cameraPosition = CameraPosition();
             var identityTransform = Matrix4x4.Identity;
-            var modelTransform = Matrix4x4.CreateRotationY(_modelYaw) *
-                                 Matrix4x4.CreateTranslation(0f, Volatile.Read(ref _groundLift), 0f);
+            var modelTransform = ModelTransform();
             var sortingModelTransform = modelTransform;
             var light = _demoLighting ? new Vector3(0.29143327f, 0.11152586f, 0.95006776f) : new Vector3(0.38f, 0.78f, 0.49f);
             var shadowMatrix = Matrix4x4.Identity;

@@ -12,6 +12,24 @@ public sealed class ShapeAdjustFileTests
     private static string OriginalPath => TestPaths.ReferenceShape;
     private static string GoldenPath => TestPaths.GoldenShape;
 
+    [Theory]
+    [InlineData(75, 35, -120)]
+    [InlineData(-150, -75, 22)]
+    public void StandaloneShapeKeepsNodeNamesAndRotationWithoutASkeleton(float x, float y, float z)
+    {
+        var names = Enumerable.Range(0, ShapeAdjustFile.NodeCount)
+            .ToDictionary(id => id, id => id == 132 ? "spine1_2" : $"bone_{id}");
+        var profile = new ShapeProfile();
+        var value = new ShapeValue(new Vector3(1.05f, 1f, 1f), Vector3.Zero, new Vector3(x, y, z));
+        profile["waist"] = value;
+        var source = ShapeAdjustFile.Build(names, profile, null, ShapeSliders.Groups);
+        var loaded = ShapeAdjustFile.Load(source.Motion.GetBytesNIFL());
+        Assert.Equal(names.OrderBy(e => e.Key), loaded.StandaloneNodeNames()!.OrderBy(e => e.Key));
+        var actual = loaded.ToProfile()["waist"];
+        Assert.Equal(value.Scale, actual.Scale);
+        Assert.InRange(Vector3.Distance(value.EulerDegrees, actual.EulerDegrees), 0f, 0.0001f);
+    }
+
     [ExternalDataFact("PSO2_SHAPE_TEST_DATA")]
     public void OriginalAqmRoundTripPreservesEveryKeyValue()
     {

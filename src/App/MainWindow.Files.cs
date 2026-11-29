@@ -24,6 +24,26 @@ namespace Pso2ShapeStudio.App;
 // Opening files: dialogs, drag-drop, command line, and the model list.
 public partial class MainWindow : Window
 {
+    private void ShowModelPicker(object? sender, RoutedEventArgs e)
+    {
+        SidebarTabs.SelectedItem = ModelsTab;
+        GameDataExpander.IsExpanded = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (SidebarTabs.SelectedItem != ModelsTab) return;
+            ModelsScroll.ScrollToHome();
+            if (_dataLocator is null)
+                SelectDataFolderButton.Focus();
+            else if (!SearchModelsButton.IsEnabled && BuildCatalogButton.IsEnabled)
+                BuildCatalogButton.Focus();
+            else
+            {
+                ModelSearchBox.Focus();
+                ModelSearchBox.SelectAll();
+            }
+        }, DispatcherPriority.Loaded);
+    }
+
     private async void OpenFiles(object? sender, RoutedEventArgs e)
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -182,13 +202,25 @@ public partial class MainWindow : Window
                 Viewport.SetCharacterSurface(_characterSurface);
             }
 
-            if (result.ShapeAdjust is not null)
+            var explicitAqm = paths.Any(path => Extension(path) == ".aqm");
+            if (result.ShapeAdjust is not null &&
+                (explicitAqm || (!_document.KeepForPreview && !IsDocumentDirty)))
             {
                 CommitPendingShapeEdit();
                 var before = CaptureShapeState();
+                _document = new AqmDocument
+                {
+                    Name = result.ShapeName,
+                    Nodes = result.ShapeAdjust.StandaloneNodeNames(),
+                    KeepForPreview = explicitAqm,
+                    SavedAdjust = result.ShapeAdjust
+                };
                 _shapeAdjust = result.ShapeAdjust;
+                if (_skeleton is null) RebuildSliderGroups();
                 _profile = result.ShapeAdjust.ToProfile(ActiveShapeGroups());
                 RecordShapeEdit(before);
+                _document.Opened = _profile.Clone();
+                _document.Saved = _profile.Clone();
                 SetEditorsFromProfile();
             }
 
@@ -248,6 +280,7 @@ public partial class MainWindow : Window
         CharacterColorPalette? colors = null;
         CharacterSurfaceSettings? surface = null;
         ShapeAdjustFile? shapeAdjust = null;
+        string? shapeName = null;
         byte[]? clothData = null;
         var archiveEntryCount = 0;
         var archiveDdsCount = 0;
@@ -277,9 +310,11 @@ public partial class MainWindow : Window
                 ? archive.Models
                 : archive.Models.Select(model => model.WithRemappedBones(map)));
             clothData ??= archive.ClothData;
-            shapeAdjust ??= archive.ShapeAdjustData is { } shapeBytes
-                ? ShapeAdjustFile.Load(shapeBytes)
-                : null;
+            if (shapeAdjust is null && archive.ShapeAdjustData is { } shapeBytes)
+            {
+                shapeAdjust = ShapeAdjustFile.Load(shapeBytes);
+                shapeName = archive.ShapeAdjustName;
+            }
             archiveEntryCount += archive.EntryCount;
             archiveDdsCount += archive.DdsCount;
         }
@@ -311,6 +346,7 @@ public partial class MainWindow : Window
                 if (File.Exists(adjacentShape))
                 {
                     shapeAdjust = ShapeAdjustFile.Load(adjacentShape);
+                    shapeName = Path.GetFileName(adjacentShape);
                 }
             }
         }
@@ -327,6 +363,7 @@ public partial class MainWindow : Window
         if (explicitAqm is not null)
         {
             shapeAdjust = ShapeAdjustFile.Load(explicitAqm);
+            shapeName = Path.GetFileName(explicitAqm);
         }
 
         // The newest FLTD drives the cloth, as before. A skeleton that grew
@@ -344,6 +381,7 @@ public partial class MainWindow : Window
             colors,
             surface,
             shapeAdjust,
+            shapeName,
             archiveEntryCount,
             archiveDdsCount,
             cloth,
@@ -395,6 +433,7 @@ public partial class MainWindow : Window
 
     private void RefreshViewportModels()
     {
+        RefreshWorkbench();
         Viewport.SetModels(Models.Where(entry => entry.Visible).Select(entry => entry.Model));
         UpdateGroundLift();
     }

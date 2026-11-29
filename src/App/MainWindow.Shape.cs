@@ -59,15 +59,12 @@ public partial class MainWindow : Window
 
     private async void SaveAqm(object? sender, RoutedEventArgs e)
     {
-        if (_skeleton is null)
-        {
-            return;
-        }
+        if (_skeleton is null && _document.Nodes is null) return;
 
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = L(AppText.AqmSaveTitle),
-            SuggestedFileName = SuggestedShapeFileName(),
+            SuggestedFileName = _document.Name ?? SuggestedShapeFileName(),
             DefaultExtension = "aqm",
             FileTypeChoices = [new FilePickerFileType(L(AppText.AqmFileType)) { Patterns = ["*.aqm"] }],
         });
@@ -76,20 +73,34 @@ public partial class MainWindow : Window
             return;
         }
 
+        await WriteAqmAsync(file.Path.LocalPath);
+    }
+
+    private async Task WriteAqmAsync(string path)
+    {
         try
         {
-            var output = ShapeAdjustFile.Build(
-                _skeleton,
-                _profile,
-                _shapeAdjust?.Adjustments,
-                ActiveShapeGroups());
-            await Task.Run(() => output.Save(file.Path.LocalPath));
+            var saving = CaptureShapeState();
+            var output = _skeleton is not null
+                ? ShapeAdjustFile.Build(_skeleton, _profile, _shapeAdjust?.Adjustments, ActiveShapeGroups())
+                : ShapeAdjustFile.Build(_document.Nodes!, _profile, _shapeAdjust?.Adjustments, ActiveShapeGroups());
+            IsEnabled = false;
+            await Task.Run(() => output.Save(path));
+            _document.Saved = saving.Profile;
+            _document.SavedAdjust = saving.ShapeAdjust;
+            _document.KeepForPreview = true;
+            _document.Name = Path.GetFileName(path);
+            RefreshWorkbench();
             StatusText.Text = L(
-                AppText.AqmSaved, Path.GetFileName(file.Path.LocalPath), output.Adjustments.Count);
+                AppText.AqmSaved, Path.GetFileName(path), output.Adjustments.Count);
         }
         catch (Exception exception)
         {
             StatusText.Text = L(AppText.AqmSaveFailed, exception.Message);
+        }
+        finally
+        {
+            IsEnabled = true;
         }
     }
 
@@ -134,14 +145,17 @@ public partial class MainWindow : Window
             return;
         }
 
+        var value = editor.ToValue();
+        if (_profile[editor.Key] == value) return;
         _pendingShapeEdit ??= CaptureShapeState();
-        _profile[editor.Key] = editor.ToValue();
+        _profile[editor.Key] = value;
+        RefreshWorkbench();
         _shapeEditTimer.Stop();
         _shapeEditTimer.Start();
         RebuildPose();
     }
 
-    private ShapeHistoryState CaptureShapeState() => new(_profile.Clone(), _shapeAdjust);
+    private ShapeHistoryState CaptureShapeState() => new(_profile.Clone(), _shapeAdjust, _document);
 
     private void CommitPendingShapeEdit()
     {
@@ -158,7 +172,7 @@ public partial class MainWindow : Window
 
     private void RecordShapeEdit(ShapeHistoryState before)
     {
-        if (before.Profile.ValueEquals(_profile) && ReferenceEquals(before.ShapeAdjust, _shapeAdjust))
+        if (before.Document == _document && before.Profile.ValueEquals(_profile) && before.ShapeAdjust == _shapeAdjust)
         {
             return;
         }
@@ -212,8 +226,12 @@ public partial class MainWindow : Window
 
     private void RestoreShapeState(ShapeHistoryState state)
     {
+        var documentChanged = _document != state.Document;
+        _document = state.Document;
         _shapeAdjust = state.ShapeAdjust;
+        if (documentChanged && _skeleton is null) RebuildSliderGroups();
         _profile = state.Profile.Clone();
+        UpdateCommandAvailability();
         SetEditorsFromProfile();
         RebuildPose();
     }
@@ -232,6 +250,7 @@ public partial class MainWindow : Window
         {
             _updatingEditors = false;
         }
+        RefreshWorkbench();
     }
 
     private void SetUniformDiagnosticScale(string key, float value)
@@ -365,5 +384,6 @@ public partial class MainWindow : Window
                 _skinMatrices)
             : null;
         Viewport.SetGroundLift(lift ?? 0f);
+        UpdateBoneMarker();
     }
 }
