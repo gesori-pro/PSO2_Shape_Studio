@@ -78,13 +78,8 @@
           <rendering:ModelViewport x:Name="Viewport" Focusable="False" IsHitTestVisible="False" />
           <Border x:Name="ViewportInputSurface" Background="Transparent" Focusable="True" />
           <Canvas IsHitTestVisible="False">
-            <StackPanel x:Name="BoneMarker" Orientation="Horizontal" IsVisible="False" VerticalAlignment="Center">
-              <Ellipse Width="9" Height="9" Stroke="#E9BC7D" StrokeThickness="2" Fill="#443A2E" />
-              <Rectangle Width="20" Height="1" Fill="#E9BC7D" />
-              <Border Background="#DD262A27" BorderBrush="#AF8C5E" BorderThickness="1" Padding="5,2">
-                <TextBlock x:Name="MarkerLabel" TextWrapping="Wrap" FlowDirection="LeftToRight" Foreground="#F4CE95" FontSize="12" />
-              </Border>
-            </StackPanel>
+            <Ellipse x:Name="BoneMarker" Width="9" Height="9" IsVisible="False"
+                     Stroke="#E9BC7D" StrokeThickness="2" Fill="#443A2E" />
           </Canvas>
           <Border Classes="overlay" HorizontalAlignment="Left" VerticalAlignment="Bottom"
                   Margin="8" IsHitTestVisible="False">

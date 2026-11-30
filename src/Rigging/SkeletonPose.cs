@@ -194,13 +194,38 @@ public sealed class SkeletonPose
 
     private static Matrix4x4 WithoutScale(in Matrix4x4 matrix)
     {
-        if (!Matrix4x4.Decompose(matrix, out _, out var rotation, out var translation))
+        var x = new Vector3(matrix.M11, matrix.M12, matrix.M13);
+        var y = Vector3.Normalize(new Vector3(matrix.M21, matrix.M22, matrix.M23));
+        var z = new Vector3(matrix.M31, matrix.M32, matrix.M33);
+
+        // Nonuniform scale followed by a child rotation can shear the world basis.
+        // Keep the bone's Y direction and split the roll correction equally
+        // between the projected X and Z axes, as in Blender's NONE inheritance.
+        x -= Vector3.Dot(x, y) * y;
+        var xFromZ = Vector3.Cross(y, z);
+        var orientation = Vector3.Dot(x, xFromZ);
+        if (float.IsFinite(orientation) && orientation != 0f)
         {
-            throw new InvalidDataException("Could not remove inherited scale from a posed bone matrix.");
+            var sign = MathF.Sign(orientation);
+            x = Vector3.Normalize(Vector3.Normalize(x) + sign * Vector3.Normalize(xFromZ));
+            z = sign * Vector3.Cross(x, y);
+            return new Matrix4x4(
+                x.X, x.Y, x.Z, 0,
+                y.X, y.Y, y.Z, 0,
+                z.X, z.Y, z.Z, 0,
+                matrix.M41, matrix.M42, matrix.M43, 1);
         }
 
-        return Matrix4x4.CreateFromQuaternion(Quaternion.Normalize(rotation)) *
-               Matrix4x4.CreateTranslation(translation);
+        // A zero scale can collapse an axis. Preserve the TRS convention for
+        // completing the missing axes when there is no full basis to align.
+        if (Matrix4x4.Decompose(matrix, out _, out var rotation, out var translation) &&
+            float.IsFinite(rotation.LengthSquared()))
+        {
+            return Matrix4x4.CreateFromQuaternion(Quaternion.Normalize(rotation)) *
+                   Matrix4x4.CreateTranslation(translation);
+        }
+
+        throw new InvalidDataException("Could not remove inherited scale from a posed bone matrix.");
     }
 }
 

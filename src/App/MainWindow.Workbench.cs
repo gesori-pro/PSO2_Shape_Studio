@@ -1,7 +1,5 @@
 using System.Numerics;
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Media;
 using Pso2ShapeStudio.App.Localization;
 using Pso2ShapeStudio.Rigging;
 
@@ -201,16 +199,8 @@ public partial class MainWindow
             return;
         }
 
-        MarkerLabel.Text = group!.Label;
+        Canvas.SetLeft(BoneMarker, point.X - BoneMarker.Width / 2);
+        Canvas.SetTop(BoneMarker, point.Y - BoneMarker.Height / 2);
         BoneMarker.IsVisible = true;
-        var size = Viewport.Bounds.Size;
-        MarkerLabel.MaxWidth = Math.Max(1, size.Width / 2 - 42);
-        BoneMarker.Measure(Size.Infinity);
-        var marker = BoneMarker.DesiredSize;
-        var onLeft = point.X + marker.Width > size.Width;
-        BoneMarker.FlowDirection = onLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
-        Canvas.SetLeft(BoneMarker, Math.Clamp(onLeft ? point.X - marker.Width + 4.5 : point.X - 4.5,
-            0, Math.Max(0, size.Width - marker.Width)));
-        Canvas.SetTop(BoneMarker, Math.Clamp(point.Y - marker.Height / 2, 0, Math.Max(0, size.Height - marker.Height)));
     }
 }

@@ -1,4 +1,5 @@
 using System.Numerics;
+using AquaModelLibrary.Data.PSO2.Aqua;
 using Pso2ShapeStudio.Formats;
 using Pso2ShapeStudio.Rigging;
 
@@ -8,6 +9,45 @@ public sealed class SkeletonPoseTests
 {
     private static string AqpPath => TestPaths.ReferenceAqp;
     private static string AqnPath => TestPaths.ReferenceAqn;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NoScaleChildFollowsShearedParentPositionAndUnscaledAxes(bool turnAboutY)
+    {
+        var nodes = AquaNode.GenerateBasicAQN();
+        var middle = nodes.nodeList[0];
+        middle.parentId = 0;
+        nodes.nodeList.Add(middle);
+        var child = middle;
+        child.parentId = 1;
+        child.boneShort1 = 0x100;
+        var offset = new Vector3(1, 2, 3);
+        child.SetInverseBindPoseMatrixFromUninvertedMatrix(Matrix4x4.CreateTranslation(offset));
+        nodes.nodeList.Add(child);
+        var pose = new SkeletonPose(AqnSkeleton.Load(nodes.GetBytesNIFL(), "test.aqn"));
+
+        var stretch = new Vector3(3, 1, 1);
+        var axis = turnAboutY ? Vector3.UnitY : Vector3.UnitZ;
+        var rotation = Quaternion.CreateFromAxisAngle(axis, MathF.PI / 4);
+        pose.SetDelta(0, BoneDelta.Identity with { Scale = stretch });
+        pose.SetDelta(1, BoneDelta.Identity with { Rotation = rotation });
+        pose.Rebuild();
+
+        var turn = Matrix4x4.CreateFromQuaternion(rotation);
+        // Around Y, X and Z are sheared equally and keep their original roll.
+        // Around Z, the stretched Y direction determines the child's rotation.
+        var expected = turnAboutY ? turn : Matrix4x4.CreateRotationZ(MathF.Atan2(3, 1));
+        expected.Translation = Vector3.Transform(offset, turn * Matrix4x4.CreateScale(stretch));
+        AssertClose(expected, pose.WorldMatrices[2]);
+
+        pose.SetDelta(1, BoneDelta.Identity);
+        var animated = pose.WorldWithLocals(new Dictionary<int, Matrix4x4> { [1] = turn });
+        AssertClose(expected, animated[2]);
+
+        static void AssertClose(Matrix4x4 expected, Matrix4x4 actual) =>
+            Assert.InRange(AqnSkeleton.MatrixMaximumDifference(expected, actual), 0, 1e-5f);
+    }
 
     [ExternalDataFact("PSO2_SHAPE_TEST_DATA")]
     public void BindPoseSkinMatricesAndAllVerticesAreIdentity()
