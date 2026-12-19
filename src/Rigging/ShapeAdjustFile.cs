@@ -3,6 +3,7 @@ using AquaModelLibrary.Data.DataTypes.SetLengthStrings;
 using AquaModelLibrary.Data.PSO2.Aqua;
 using AquaModelLibrary.Data.PSO2.Aqua.AquaMotionData;
 using AquaModelLibrary.Helpers.MathHelpers;
+using Pso2ShapeStudio.Character;
 using Pso2ShapeStudio.Formats;
 
 namespace Pso2ShapeStudio.Rigging;
@@ -79,18 +80,40 @@ public sealed class ShapeAdjustFile
         IReadOnlyDictionary<int, ShapeAdjustment>? carried = null,
         IReadOnlyList<ShapeGroupDefinition>? groups = null)
     {
-        return Build(skeleton.Bones.ToDictionary(b => b.Index, b => b.Name), profile, carried, groups);
+        return Build(NodeNames(skeleton), profile, carried, groups);
+    }
+
+    public static IReadOnlyDictionary<int, string> NodeNames(AqnSkeleton skeleton)
+    {
+        var root = skeleton.Bones.FirstOrDefault()?.Name ?? "";
+        if (AqpLoader.IsNgsCast(root) || AqpLoader.IsNgsCast(skeleton.SourcePath))
+        {
+            return Proportions.BodyNodeNames(root);
+        }
+        return skeleton.Bones.Take(NodeCount).ToDictionary(b => b.Index, b => b.Name);
     }
 
     // A standalone shape supplies its own node names. General animation AQM
     // files can have different timelines or node counts than this writer.
     public IReadOnlyDictionary<int, string>? StandaloneNodeNames()
     {
-        if (Variant != 0x10002 || EndFrame != 1 || Motion.motionKeys.Count != NodeCount) return null;
+        if (Variant != 0x10002 || EndFrame is not (1 or 120) || Motion.motionKeys.Count != NodeCount) return null;
         var names = new Dictionary<int, string>();
         for (var index = 0; index < Motion.motionKeys.Count; index++)
         {
-            var segment = Motion.motionKeys[index].mseg;
+            var node = Motion.motionKeys[index];
+            // Some early CAST arm adjustments hold frame 1 through frame 120.
+            // Reject an actual animation instead of flattening its later keys.
+            if (!node.keyData.Select(k => k.keyType).Order().SequenceEqual([1, 2, 3]) ||
+                node.keyData.Any(key => key.vector4Keys.Count switch
+                {
+                    1 => false,
+                    2 => EndFrame != 1 || DecodeFrames(key) is not [0, 1],
+                    3 => EndFrame != 120 || DecodeFrames(key) is not [0, 1, 120] ||
+                         key.vector4Keys[1] != key.vector4Keys[2],
+                    _ => true,
+                })) return null;
+            var segment = node.mseg;
             var id = segment.nodeId >= 0 ? segment.nodeId : index;
             if (id >= NodeCount || !names.TryAdd(id, segment.nodeName.GetString())) return null;
         }
@@ -103,43 +126,78 @@ public sealed class ShapeAdjustFile
         IReadOnlyDictionary<int, ShapeAdjustment>? carried,
         IReadOnlyList<ShapeGroupDefinition>? groups)
     {
-        var adjusted = carried?.ToDictionary(pair => pair.Key, pair => pair.Value) ?? [];
-        foreach (var group in groups ?? ShapeSliders.Groups)
-        {
-            // A slider owns its own bones whether or not it is set: clearing
-            // one is how a carried outfit adjustment gets dropped.
-            Drop(group.LeftBone);
-            if (group.RightBone is not null)
-            {
-                Drop(group.RightBone);
-            }
+        var adjusted = AdjustedBones(profile, groups, carried);
+        return Create(nodeNames, adjusted);
+    }
 
-            var value = profile[group.Key];
-            if (value.IsIdentity)
+    // CAST arms can carry asymmetric offsets and individual finger keys.
+    // Only mirror edited channels and leave untouched tracks as authored.
+    public IReadOnlyDictionary<int, ShapeAdjustment> EditedBones(
+        ShapeProfile profile, IReadOnlyList<ShapeGroupDefinition> groups) =>
+        AdjustedBones(profile, groups, Adjustments, ToProfile(groups));
+
+    public ShapeAdjustFile WithEdits(ShapeProfile profile, IReadOnlyList<ShapeGroupDefinition> groups)
+    {
+        if (StandaloneNodeNames() is null)
+            throw new InvalidDataException("Expected a 172-node shape adjustment AQM.");
+
+        var edits = EditedBones(profile, groups);
+        var result = new AquaMotion { moHeader = Motion.moHeader };
+        foreach (var node in Motion.motionKeys)
+        {
+            var id = node.mseg.nodeId >= 0 ? node.mseg.nodeId : result.motionKeys.Count;
+            var old = Adjustments.GetValueOrDefault(id);
+            var edit = edits.GetValueOrDefault(id);
+            if (old == edit)
             {
+                result.motionKeys.Add(node);
                 continue;
             }
 
-            // Followers belong to an active edit, not to the slider at rest.
-            // Dropping them unconditionally would let an untouched hand slider
-            // strip the finger adjustments an outfit shipped with.
-            foreach (var follower in group.Followers)
+            var updated = new KeyData { mseg = node.mseg };
+            foreach (var key in node.keyData)
             {
-                Drop(follower.LeftBone);
-                if (follower.RightBone is not null)
+                var start = key.vector4Keys[0];
+                var end = start;
+                switch (key.keyType)
                 {
-                    Drop(follower.RightBone);
+                    case 1 when edit?.Position != old?.Position:
+                        end += new Vector4(edit?.Position ?? Vector3.Zero, 0);
+                        break;
+                    case 2 when edit?.Rotation != old?.Rotation:
+                        var rotation = new Quaternion(start.X, start.Y, start.Z, start.W)
+                                       * (edit?.Rotation ?? Quaternion.Identity);
+                        end = new Vector4(rotation.X, rotation.Y, rotation.Z, rotation.W);
+                        break;
+                    case 3 when edit?.Scale != old?.Scale:
+                        if (key.vector4Keys.Count == 1) start = new Vector4(1, 1, 1, start.W);
+                        end = start * new Vector4(edit?.Scale ?? Vector3.One, 1);
+                        break;
+                    default:
+                        updated.keyData.Add(key);
+                        continue;
                 }
+                var changed = Key(key.keyType, key.dataType, [start, end], EndFrame);
+                changed.unkInt0 = key.unkInt0;
+                updated.keyData.Add(changed);
             }
+            result.motionKeys.Add(updated);
+        }
+        return new ShapeAdjustFile(Variant, EndFrame, ExtractAdjustments(result), result);
+    }
 
-            void Drop(string name)
-            {
-                var nodeId = group.NodeIds.GetValueOrDefault(name, -1);
-                if (nodeId >= 0)
-                {
-                    adjusted.Remove(nodeId);
-                }
-            }
+    private static Dictionary<int, ShapeAdjustment> AdjustedBones(
+        ShapeProfile profile,
+        IReadOnlyList<ShapeGroupDefinition>? groups,
+        IReadOnlyDictionary<int, ShapeAdjustment>? carried,
+        ShapeProfile? original = null)
+    {
+        var adjusted = carried?.ToDictionary(pair => pair.Key, pair => pair.Value) ?? [];
+        foreach (var group in groups ?? ShapeSliders.Groups)
+        {
+            var value = profile[group.Key];
+            var before = original?[group.Key];
+            if (before == value) continue;
 
             var rotation = ShapeSliders.EulerDegreesToQuaternion(value.EulerDegrees);
             Put(group.LeftBone, value.Scale, value.Position, rotation);
@@ -155,26 +213,39 @@ public sealed class ShapeAdjustFile
             // Followers have to reach the file too. The game reads the scale
             // off each bone, so a hand written as the two palms alone would
             // load back with fingers at their original size.
+            if (before is null ? value.IsIdentity : before.Value.Scale == value.Scale) continue;
             foreach (var follower in group.Followers)
             {
                 var scale = follower.ScaleFor(value.Scale);
-                Put(follower.LeftBone, scale, Vector3.Zero, Quaternion.Identity);
+                Put(follower.LeftBone, scale, Vector3.Zero, Quaternion.Identity, follower: true);
                 if (follower.RightBone is not null)
                 {
-                    Put(follower.RightBone, scale, Vector3.Zero, Quaternion.Identity);
+                    Put(follower.RightBone, scale, Vector3.Zero, Quaternion.Identity, follower: true);
                 }
             }
 
-            void Put(string name, Vector3 scale, Vector3 position, Quaternion quaternion)
+            void Put(string name, Vector3 scale, Vector3 position, Quaternion quaternion, bool follower = false)
             {
                 var index = group.NodeIds.GetValueOrDefault(name, -1);
-                if (index >= 0)
+                if (index < 0) return;
+                if (before is { } initial)
                 {
-                    adjusted[index] = new ShapeAdjustment(name, scale, position, quaternion);
+                    var old = carried?.GetValueOrDefault(index);
+                    adjusted[index] = new ShapeAdjustment(name,
+                        initial.Scale == value.Scale ? old?.Scale : scale,
+                        follower || initial.Position == value.Position ? old?.Position : position,
+                        follower || initial.EulerDegrees == value.EulerDegrees ? old?.Rotation : quaternion);
                 }
+                else if (value.IsIdentity) adjusted.Remove(index);
+                else adjusted[index] = new ShapeAdjustment(name, scale, position, quaternion);
             }
         }
+        return adjusted;
+    }
 
+    private static ShapeAdjustFile Create(
+        IReadOnlyDictionary<int, string> nodeNames, IReadOnlyDictionary<int, ShapeAdjustment> adjusted)
+    {
         var motion = new AquaMotion();
         motion.moHeader = new MOHeader
         {
@@ -307,7 +378,7 @@ public sealed class ShapeAdjustFile
         return result;
     }
 
-    private static MKEY Key(int keyType, int dataType, IReadOnlyList<Vector4> values)
+    private static MKEY Key(int keyType, int dataType, IReadOnlyList<Vector4> values, int endFrame = 1)
     {
         var key = new MKEY
         {
@@ -319,8 +390,15 @@ public sealed class ShapeAdjustFile
         };
         if (values.Count > 1)
         {
-            key.frameTimings.Add(0);
+            key.frameTimings.Add(1);
             key.frameTimings.Add((uint)key.GetTimeMultiplier());
+            if (endFrame == 120)
+            {
+                key.vector4Keys.Add(values[^1]);
+                key.keyCount++;
+                key.frameTimings.Add((uint)(endFrame * key.GetTimeMultiplier()));
+            }
+            key.frameTimings[^1] += 2;
         }
 
         return key;

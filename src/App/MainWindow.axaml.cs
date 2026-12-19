@@ -347,6 +347,9 @@ public partial class MainWindow : Window
         WearOuterwearCheck.Content = L(AppText.WearOuterwear);
         WearSetwearCheck.Content = L(AppText.WearSetwear);
         WearCostumeCheck.Content = L(AppText.WearCostume);
+        WearCastBodyCheck.Content = AppLocalizer.ObjectTypeName(_language, "cast_body");
+        WearCastArmsCheck.Content = AppLocalizer.ObjectTypeName(_language, "cast_arms");
+        WearCastLegsCheck.Content = AppLocalizer.ObjectTypeName(_language, "cast_legs");
         LoadSearchResultButton.Content = L(AppText.LoadSelectedModel);
         SkinTexturesHeaderText.Text = L(AppText.SkinTextures);
         SkinType1Label.Text = L(AppText.SkinType1);
@@ -569,12 +572,11 @@ public partial class MainWindow : Window
 
     private sealed record LoadResult(
         AqnSkeleton? Skeleton,
-        IReadOnlyList<RenderModel> Models,
+        IReadOnlyList<(RenderModel Model, AqmDocument? CastPart)> Models,
         ProportionResult? Proportions,
         CharacterColorPalette? Colors,
         CharacterSurfaceSettings? Surface,
-        ShapeAdjustFile? ShapeAdjust,
-        string? ShapeName,
+        AqmDocument? Shape,
         int ArchiveEntryCount,
         int ArchiveDdsCount,
         ClothSimulation? Cloth,

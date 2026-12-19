@@ -81,9 +81,10 @@ public partial class MainWindow : Window
         try
         {
             var saving = CaptureShapeState();
-            var output = _skeleton is not null
-                ? ShapeAdjustFile.Build(_skeleton, _profile, _shapeAdjust?.Adjustments, ActiveShapeGroups())
-                : ShapeAdjustFile.Build(_document.Nodes!, _profile, _shapeAdjust?.Adjustments, ActiveShapeGroups());
+            var groups = ActiveShapeGroups();
+            var output = _shapeAdjust is not null && _document.Nodes is not null
+                ? _shapeAdjust.WithEdits(_profile, groups)
+                : ShapeAdjustFile.Build(EditableNodes()!, _profile, _shapeAdjust?.Adjustments, groups);
             IsEnabled = false;
             await Task.Run(() => output.Save(path));
             _document.Saved = saving.Profile;
@@ -224,12 +225,33 @@ public partial class MainWindow : Window
         return state;
     }
 
+    private void OpenShapeDocument(AqmDocument document)
+    {
+        CommitPendingShapeEdit();
+        var before = CaptureShapeState();
+        _document.Draft = before;
+        _document.PreferredGroup = SelectedGroup?.Key;
+        _document = document;
+        _shapeAdjust = document.Draft is { } draft ? draft.ShapeAdjust : document.SavedAdjust;
+        _profile = new ShapeProfile();
+        RebuildSliderGroups(document.PreferredGroup);
+        _profile = document.Draft?.Profile.Clone() ?? _shapeAdjust?.ToProfile(ActiveShapeGroups()) ?? new ShapeProfile();
+        if (document.Draft is null)
+        {
+            document.Opened = _profile.Clone();
+            document.Saved = _profile.Clone();
+        }
+        RecordShapeEdit(before);
+        SetEditorsFromProfile();
+    }
+
     private void RestoreShapeState(ShapeHistoryState state)
     {
         var documentChanged = _document != state.Document;
+        if (documentChanged) _document.Draft = CaptureShapeState();
         _document = state.Document;
         _shapeAdjust = state.ShapeAdjust;
-        if (documentChanged && _skeleton is null) RebuildSliderGroups();
+        if (documentChanged) RebuildSliderGroups(_document.PreferredGroup);
         _profile = state.Profile.Clone();
         UpdateCommandAvailability();
         SetEditorsFromProfile();
@@ -293,14 +315,9 @@ public partial class MainWindow : Window
         }
 
         var activeGroups = ActiveShapeGroups();
-        var sliderBones = activeGroups
-            .SelectMany(group => group.RightBone is null
-                ? new[] { group.LeftBone }
-                : new[] { group.LeftBone, group.RightBone })
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (_shapeAdjust is not null)
         {
-            foreach (var entry in _shapeAdjust.Adjustments.Values.Where(entry => !sliderBones.Contains(entry.Name)))
+            foreach (var entry in _shapeAdjust.EditedBones(_profile, activeGroups).Values)
             {
                 composer.SetShape(entry.Name, new BoneDelta(
                     entry.Scale ?? Vector3.One,
@@ -308,10 +325,10 @@ public partial class MainWindow : Window
                     entry.Rotation ?? Quaternion.Identity));
             }
         }
-
-        foreach (var group in activeGroups)
+        else
         {
-            ShapeSliders.ApplyGroup(composer, group, _profile[group.Key]);
+            foreach (var group in activeGroups)
+                ShapeSliders.ApplyGroup(composer, group, _profile[group.Key]);
         }
 
         var pose = composer.Build();

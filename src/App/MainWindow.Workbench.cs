@@ -14,13 +14,18 @@ public partial class MainWindow
         public string? Name { get; set; }
         public IReadOnlyDictionary<int, string>? Nodes { get; init; }
         public bool KeepForPreview { get; set; }
+        public string? PreferredGroup { get; set; }
         public ShapeProfile Opened { get; set; } = new();
         public ShapeProfile Saved { get; set; } = new();
         public ShapeAdjustFile? SavedAdjust { get; set; }
+        public ShapeHistoryState? Draft { get; set; }
+        public bool IsDirty(ShapeProfile profile, ShapeAdjustFile? shape) =>
+            !profile.ValueEquals(Saved) || shape != SavedAdjust;
     }
 
     private AqmDocument _document = new();
-    private bool IsDocumentDirty => !_profile.ValueEquals(_document.Saved) || _shapeAdjust != _document.SavedAdjust;
+    private readonly Dictionary<ModelEntry, AqmDocument> _castParts = [];
+    private bool IsDocumentDirty => _document.IsDirty(_profile, _shapeAdjust);
     private bool _syncingControls;
     private NumericUpDown[] _fields = [];
     private int _axisIndex;
@@ -92,8 +97,8 @@ public partial class MainWindow
                 || bone.Value.ToString() == search)).ToArray();
         var sections = groups.GroupBy(group => group.Key switch
         {
-            "clav" or "waist" or "hip" or "pelvis" or "hiptw" or "breast" or "breast2" or "cbreast2" => AppText.TorsoGroups,
-            "hand" => AppText.ArmGroups,
+            "clav" or "waist" or "spine2" or "hip" or "pelvis" or "hiptw" or "breast" or "breast2" or "cbreast2" => AppText.TorsoGroups,
+            "upperarm" or "upperarmtw" or "forearm" or "hand" => AppText.ArmGroups,
             "bodyroot" or "thigh" or "thightw" or "thightw2" or "calf0" or "calf" or "foot" => AppText.LegGroups,
             _ => AppText.CustomGroups
         }).OrderBy(section => section.Key);
@@ -112,7 +117,13 @@ public partial class MainWindow
         DocumentName.Text = _document.Name ?? (_skeleton is null ? L(AppText.NoDocument) : SuggestedShapeFileName());
         DocumentStatus.Text = dirty ? L(AppText.UnsavedChanges) : "";
         DocumentStatus.IsVisible = dirty;
-        var model = Models.FirstOrDefault(m => m.Visible);
+        foreach (var (entry, part) in _castParts)
+        {
+            var active = part == _document;
+            entry.SetAqmState(active, active ? dirty :
+                part.Draft is { } draft && part.IsDirty(draft.Profile, draft.ShapeAdjust));
+        }
+        var model = Models.FirstOrDefault(m => m.EditingAqm) ?? Models.FirstOrDefault(m => m.Visible);
         ModelSummary.Text = model?.DisplayName ?? "—";
         ToolTip.SetTip(ModelSummary, model?.Model.SourcePath);
         var group = SelectedGroup;

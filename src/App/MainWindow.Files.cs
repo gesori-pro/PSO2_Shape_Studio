@@ -181,7 +181,6 @@ public partial class MainWindow : Window
             if (result.Skeleton is not null)
             {
                 _skeleton = result.Skeleton;
-                RebuildSliderGroups();
             }
 
             if (result.Proportions is not null)
@@ -203,35 +202,26 @@ public partial class MainWindow : Window
             }
 
             var explicitAqm = paths.Any(path => Extension(path) == ".aqm");
-            if (result.ShapeAdjust is not null &&
+            if (result.Shape is not null &&
                 (explicitAqm || (!_document.KeepForPreview && !IsDocumentDirty)))
             {
-                CommitPendingShapeEdit();
-                var before = CaptureShapeState();
-                _document = new AqmDocument
-                {
-                    Name = result.ShapeName,
-                    Nodes = result.ShapeAdjust.StandaloneNodeNames(),
-                    KeepForPreview = explicitAqm,
-                    SavedAdjust = result.ShapeAdjust
-                };
-                _shapeAdjust = result.ShapeAdjust;
-                if (_skeleton is null) RebuildSliderGroups();
-                _profile = result.ShapeAdjust.ToProfile(ActiveShapeGroups());
-                RecordShapeEdit(before);
-                _document.Opened = _profile.Clone();
-                _document.Saved = _profile.Clone();
-                SetEditorsFromProfile();
+                OpenShapeDocument(result.Shape);
+            }
+            else if (result.Skeleton is not null)
+            {
+                RebuildSliderGroups();
             }
 
-            foreach (var model in result.Models)
+            foreach (var (model, part) in result.Models)
             {
                 var entry = new ModelEntry(model, _language);
+                if (part is not null) _castParts.Add(entry, part);
                 entry.VisibilityChanged += ModelVisibilityChanged;
                 Models.Add(entry);
             }
 
-            if (result.Models.Count > 0)
+            if (result.Models.Any(item => item.CastPart is null ||
+                    item.Model.SourcePath.EndsWith("_lg.aqp", StringComparison.OrdinalIgnoreCase)))
             {
                 _outfitLegLength = legLength;
             }
@@ -243,7 +233,7 @@ public partial class MainWindow : Window
 
             var parts = new List<string>();
             if (result.Models.Count > 0) parts.Add(L(AppText.ModelsCount, result.Models.Count));
-            var textureCount = result.Models.Sum(model => model.TextureCount);
+            var textureCount = result.Models.Sum(item => item.Model.TextureCount);
             if (textureCount > 0) parts.Add(L(AppText.TexturesCount, textureCount));
             if (result.ArchiveDdsCount > 0) parts.Add(L(AppText.IceDdsCount, result.ArchiveDdsCount));
             if (result.ArchiveEntryCount > 0) parts.Add(L(AppText.IceEntriesCount, result.ArchiveEntryCount));
@@ -254,9 +244,9 @@ public partial class MainWindow : Window
             {
                 parts.Add(L(AppText.CharacterBonesCount, result.Proportions.Bones.Count));
             }
-            if (result.ShapeAdjust is not null)
+            if (_document == result.Shape && _shapeAdjust is not null)
             {
-                parts.Add(L(AppText.AqmAdjustmentsCount, result.ShapeAdjust.Adjustments.Count));
+                parts.Add(L(AppText.AqmAdjustmentsCount, _shapeAdjust.Adjustments.Count));
             }
             StatusText.Text = parts.Count > 0 ? string.Join(" · ", parts) : L(AppText.NoLoadableData);
         }
@@ -279,8 +269,7 @@ public partial class MainWindow : Window
         ProportionResult? proportions = null;
         CharacterColorPalette? colors = null;
         CharacterSurfaceSettings? surface = null;
-        ShapeAdjustFile? shapeAdjust = null;
-        string? shapeName = null;
+        AqmDocument? shape = null;
         byte[]? clothData = null;
         var archiveEntryCount = 0;
         var archiveDdsCount = 0;
@@ -297,7 +286,33 @@ public partial class MainWindow : Window
             Adopt(AqnSkeleton.Load(aqnPath));
         }
 
-        var models = new List<RenderModel>();
+        var models = new List<(RenderModel Model, AqmDocument? CastPart)>();
+        void AddModel(RenderModel model, int[]? map, string? name, byte[]? bytes)
+        {
+            var cast = AqpLoader.IsNgsCast(model.SourcePath);
+            AqmDocument? part = null;
+            if (cast || (shape is null && explicitAqm is null && bytes is not null))
+            {
+                var adjustment = bytes is null ? null : ShapeAdjustFile.Load(bytes);
+                var nodes = adjustment?.StandaloneNodeNames();
+                if (cast && adjustment is not null && nodes is null)
+                    throw new InvalidDataException(L(AppText.InvalidShapeMotion));
+                var stem = Path.GetFileNameWithoutExtension(model.SourcePath.Split("::")[^1]);
+                var document = new AqmDocument
+                {
+                    Name = name ?? $"{stem}_sa.aqm",
+                    Nodes = nodes ?? (cast ? Proportions.BodyNodeNames(stem) : null),
+                    SavedAdjust = adjustment,
+                };
+                shape ??= document;
+                if (cast) part = document;
+            }
+            if (map is not null) model = model.WithRemappedBones(map);
+            if (part is not null && merged is not null)
+                part.PreferredGroup = ShapeSliders.PreferredCastGroup(model, merged);
+            models.Add((model, part));
+        }
+
         foreach (var path in paths.Where(IsArchivePath))
         {
             var mapping = bodyColorMappings is not null &&
@@ -306,15 +321,9 @@ public partial class MainWindow : Window
                 : (Pso2ColorMapping?)null;
             var archive = ModelArchiveLoader.Load(path, mapping);
             var map = archive.Skeleton is null ? null : Adopt(archive.Skeleton);
-            models.AddRange(map is null
-                ? archive.Models
-                : archive.Models.Select(model => model.WithRemappedBones(map)));
+            foreach (var model in archive.Models)
+                AddModel(model, map, archive.ShapeAdjustName, archive.ShapeAdjustData);
             clothData ??= archive.ClothData;
-            if (shapeAdjust is null && archive.ShapeAdjustData is { } shapeBytes)
-            {
-                shapeAdjust = ShapeAdjustFile.Load(shapeBytes);
-                shapeName = archive.ShapeAdjustName;
-            }
             archiveEntryCount += archive.EntryCount;
             archiveDdsCount += archive.DdsCount;
         }
@@ -333,21 +342,15 @@ public partial class MainWindow : Window
             }
 
             var model = AqpLoader.Load(path);
-            models.Add(map is null ? model : model.WithRemappedBones(map));
+            var adjacentShape = Path.Combine(
+                Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "_sa.aqm");
+            var readShape = (AqpLoader.IsNgsCast(path) || (explicitAqm is null && shape is null))
+                            && File.Exists(adjacentShape);
+            AddModel(model, map, Path.GetFileName(adjacentShape), readShape ? File.ReadAllBytes(adjacentShape) : null);
             var adjacentCloth = Path.ChangeExtension(path, ".fltd");
             if (clothData is null && File.Exists(adjacentCloth))
             {
                 clothData = File.ReadAllBytes(adjacentCloth);
-            }
-            if (explicitAqm is null && shapeAdjust is null)
-            {
-                var adjacentShape = Path.Combine(
-                    Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "_sa.aqm");
-                if (File.Exists(adjacentShape))
-                {
-                    shapeAdjust = ShapeAdjustFile.Load(adjacentShape);
-                    shapeName = Path.GetFileName(adjacentShape);
-                }
             }
         }
 
@@ -362,8 +365,14 @@ public partial class MainWindow : Window
 
         if (explicitAqm is not null)
         {
-            shapeAdjust = ShapeAdjustFile.Load(explicitAqm);
-            shapeName = Path.GetFileName(explicitAqm);
+            var adjustment = ShapeAdjustFile.Load(explicitAqm);
+            shape = new AqmDocument
+            {
+                Name = Path.GetFileName(explicitAqm),
+                Nodes = adjustment.StandaloneNodeNames() ?? throw new InvalidDataException(L(AppText.InvalidShapeMotion)),
+                SavedAdjust = adjustment,
+                KeepForPreview = true,
+            };
         }
 
         // The newest FLTD drives the cloth, as before. A skeleton that grew
@@ -380,8 +389,7 @@ public partial class MainWindow : Window
             proportions,
             colors,
             surface,
-            shapeAdjust,
-            shapeName,
+            shape,
             archiveEntryCount,
             archiveDdsCount,
             cloth,
@@ -406,6 +414,16 @@ public partial class MainWindow : Window
 
     private void ModelVisibilityChanged(object? sender, EventArgs e) => RefreshViewportModels();
 
+    private void EditCastPart(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: ModelEntry entry } ||
+            !_castParts.TryGetValue(entry, out var part) || part == _document) return;
+        OpenShapeDocument(part);
+        UpdateCommandAvailability();
+        RebuildPose();
+        StatusText.Text = part.Name;
+    }
+
     private void RemoveModel(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: ModelEntry entry })
@@ -414,12 +432,13 @@ public partial class MainWindow : Window
         }
 
         entry.VisibilityChanged -= ModelVisibilityChanged;
+        _castParts.Remove(entry);
         if (!Models.Remove(entry))
         {
             return;
         }
 
-        if (Models.Count == 0)
+        if (Models.Count == 0 || entry.Model.SourcePath.EndsWith("_lg.aqp", StringComparison.OrdinalIgnoreCase))
         {
             _outfitLegLength = null;
             RebuildPose();

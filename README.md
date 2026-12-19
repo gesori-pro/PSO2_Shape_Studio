@@ -7,7 +7,7 @@ PSO2:NGS character body shapes with outfit shape-adjust AQM files (`_sa.aqm`).
 It provides a model preview and sliders for applying, editing, and saving those
 post-adjustments without using Blender.
 
-> **Current version:** [1.6.1](https://github.com/gesori-pro/PSO2_Shape_Studio/releases/tag/v1.6.1).
+> **Current version:** [1.7.0](https://github.com/gesori-pro/PSO2_Shape_Studio/releases/tag/v1.7.0).
 > Download the latest self-contained Windows x64 build from the release page.
 
 ## Features
@@ -35,7 +35,11 @@ post-adjustments without using Blender.
 - Select a local PSO2 game folder, validate its data layout, and rebuild the
   model-search cache.
 - Search wearable models by name, ID, file name, or MD5 and filter the results
-  to Basewear, Setwear, Outerwear, and classic Costume/Totalwear.
+  to Basewear, Setwear, Outerwear, classic Costume/Totalwear, or NGS CAST parts.
+- Select **AQM** beside a loaded CAST Body, Arms, or Legs model to edit that
+  part. Changes stay in memory when you switch parts. Save each part separately.
+  If the archive has no `_sa.aqm`, the editor can create one. Whether the game
+  loads a newly added entry is unverified.
 - Automatically load Outerwear and Innerwear linked to a selected Setwear item.
 - Use English (Global) and Japanese item names where catalog data is available.
 - Select Type 1 and Type 2 skin textures from the local game data.

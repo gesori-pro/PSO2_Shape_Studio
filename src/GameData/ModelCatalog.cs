@@ -23,7 +23,8 @@ public sealed record ModelCatalogRecord(
     int? LinkedInnerId = null,
     int? LinkedOuterId = null,
     ModelColorMapping ColorMapping = default,
-    float? LegLength = null)
+    float? LegLength = null,
+    string NameLocal = "")
 {
     public string DisplayName => !string.IsNullOrWhiteSpace(NameEnglish)
         ? NameEnglish
@@ -40,7 +41,7 @@ public sealed record ModelCatalogBuildResult(
 
 public sealed class ModelCatalog
 {
-    private const int SchemaVersion = 5;
+    private const int SchemaVersion = 6;
 
     /// <summary>Column order shared by every reader; must match ReadRecord.</summary>
     private const string RecordColumns = """
@@ -48,7 +49,7 @@ public sealed class ModelCatalog
                file_name, hash, ex_file_name, ex_hash,
                linked_inner_id, linked_outer_id,
                color_red, color_green, color_blue, color_alpha,
-               leg_length
+               leg_length, name_local
         """;
 
     /// <summary>
@@ -57,7 +58,7 @@ public sealed class ModelCatalog
     /// never comes back from a search.
     /// </summary>
     public static readonly IReadOnlyList<string> WearObjectTypes =
-        ["basewear", "outerwear", "setwear", "costume"];
+        ["basewear", "outerwear", "setwear", "costume", "cast_body", "cast_arms", "cast_legs"];
 
     public ModelCatalog(string databasePath)
     {
@@ -98,7 +99,8 @@ public sealed class ModelCatalog
     public IReadOnlyList<ModelCatalogRecord> Search(
         string query,
         int limit = 100,
-        IReadOnlyCollection<string>? objectTypes = null)
+        IReadOnlyCollection<string>? objectTypes = null,
+        bool ngsCastOnly = false)
     {
         if (limit is < 1 or > 1000)
         {
@@ -110,6 +112,11 @@ public sealed class ModelCatalog
         using var connection = OpenReadOnly();
         using var command = connection.CreateCommand();
         var predicates = new List<string>();
+        // Classic CAST uses a different rig. Filter before LIMIT so it cannot crowd out NGS parts.
+        if (ngsCastOnly)
+        {
+            predicates.Add("(object_type NOT GLOB 'cast_*' OR id BETWEEN 300000 AND 499999)");
+        }
         if (objectTypes is { Count: > 0 })
         {
             var names = new List<string>();
@@ -132,6 +139,7 @@ public sealed class ModelCatalog
                  instr(CAST(adjusted_id AS TEXT), {parameter}) > 0 OR
                  instr(lower(name_jp), lower({parameter})) > 0 OR
                  instr(lower(name_en), lower({parameter})) > 0 OR
+                 instr(lower(name_local), lower({parameter})) > 0 OR
                  instr(lower(file_name), lower({parameter})) > 0 OR
                  instr(lower(hash), lower({parameter})) > 0 OR
                  instr(lower(COALESCE(ex_hash, '')), lower({parameter})) > 0)
@@ -255,7 +263,8 @@ public sealed class ModelCatalog
                 reader.GetInt32(12),
                 reader.GetInt32(13),
                 reader.GetInt32(14)),
-            reader.IsDBNull(15) ? null : reader.GetFloat(15));
+            reader.IsDBNull(15) ? null : reader.GetFloat(15),
+            reader.GetString(16));
 
     public static ModelCatalogBuildResult BuildFromGame(
         Pso2DataLocator locator,
@@ -274,7 +283,11 @@ public sealed class ModelCatalog
 
         try
         {
-            var records = ReadGameRecords(locator).ToArray();
+            var aliases = new ModelCatalog(fullPath).PreviousCastNames(locator.DataPath);
+            var records = ReadGameRecords(locator).Select(record =>
+                record.NameLocal.Length == 0 && aliases.TryGetValue((record.ObjectType, record.Id), out var name)
+                    && name != record.NameJapanese && name != record.NameEnglish
+                    ? record with { NameLocal = name } : record).ToArray();
             WriteDatabase(buildingPath, locator, records);
             File.Move(buildingPath, fullPath, true);
             started.Stop();
@@ -300,6 +313,32 @@ public sealed class ModelCatalog
             }
             throw;
         }
+    }
+
+    // A game update can replace translated text before the next catalog refresh.
+    private Dictionary<(string, int), string> PreviousCastNames(string dataPath)
+    {
+        var names = new Dictionary<(string, int), string>();
+        if (!Exists) return names;
+        try
+        {
+            using var connection = OpenReadOnly();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT value FROM metadata WHERE key='data_path'";
+            if (!string.Equals(command.ExecuteScalar() as string, dataPath, StringComparison.OrdinalIgnoreCase))
+                return names;
+            command.CommandText = "PRAGMA user_version";
+            var column = Convert.ToInt32(command.ExecuteScalar()) >= 6 ? "name_local" : "name_jp";
+            command.CommandText = $"SELECT object_type, id, {column} FROM objects WHERE object_type GLOB 'cast_*' AND id >= 100000";
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+                names[(reader.GetString(0), reader.GetInt32(1))] = reader.GetString(2);
+        }
+        catch (SqliteException)
+        {
+            // A stale or damaged cache must not prevent rebuilding from the game.
+        }
+        return names;
     }
 
     private SqliteConnection OpenReadOnly()
@@ -372,12 +411,17 @@ public sealed class ModelCatalog
         foreach (var record in CreateRecords(
                      "bodypaint", "b1", cmx.bodyPaintDict.Keys,
                      ReadNames(partsText, "bodypaint1"), null)) yield return record;
-        foreach (var record in CreateRecords(
-                     "cast_arms", "am", cmx.carmDict.Keys,
-                     ReadNames(partsText, "arm"), cmx.castArmIdLink)) yield return record;
-        foreach (var record in CreateRecords(
-                     "cast_legs", "lg", cmx.clegDict.Keys,
-                     ReadNames(partsText, "Leg"), cmx.clegIdLink)) yield return record;
+        foreach (var (type, tag, parts, names, links) in new[]
+                 {
+                     ("cast_arms", "am", cmx.carmDict, ReadNames(partsText, "arm"), cmx.castArmIdLink),
+                     ("cast_legs", "lg", cmx.clegDict, ReadNames(partsText, "Leg"), cmx.clegIdLink),
+                 })
+        {
+            foreach (var (id, part) in parts)
+                yield return CreateRecord(type, tag, id, names, AdjustedId(id, links),
+                    colorMapping: ToModelColorMapping(part.bodyMaskColorMapping),
+                    legLength: tag == "lg" ? OptionalLegLength(part.body2.legLength) : null);
+        }
         foreach (var record in CreateRecords(
                      "ear", "ea", cmx.ngsEarDict.Keys,
                      ReadNames(partsText, "ears"), null)) yield return record;
@@ -477,7 +521,8 @@ public sealed class ModelCatalog
             linkedInnerId,
             linkedOuterId,
             colorMapping,
-            legLength);
+            legLength,
+            name.Japanese != japaneseName ? name.Japanese ?? "" : "");
     }
 
     /// <summary>CMX stores "no link" as -1 (occasionally 0).</summary>
@@ -640,6 +685,7 @@ public sealed class ModelCatalog
                     color_blue INTEGER NOT NULL,
                     color_alpha INTEGER NOT NULL,
                     leg_length REAL,
+                    name_local TEXT NOT NULL,
                     PRIMARY KEY(object_type, id)
                 );
                 CREATE INDEX objects_name_jp ON objects(name_jp);
@@ -658,7 +704,7 @@ public sealed class ModelCatalog
             INSERT INTO objects VALUES(
                 $type, $id, $adjusted, $jp, $en, $file, $hash, $exFile, $exHash,
                 $linkedInner, $linkedOuter, $colorRed, $colorGreen, $colorBlue, $colorAlpha,
-                $legLength)
+                $legLength, $local)
             """;
         var type = insert.Parameters.Add("$type", SqliteType.Text);
         var id = insert.Parameters.Add("$id", SqliteType.Integer);
@@ -676,6 +722,7 @@ public sealed class ModelCatalog
         var colorBlue = insert.Parameters.Add("$colorBlue", SqliteType.Integer);
         var colorAlpha = insert.Parameters.Add("$colorAlpha", SqliteType.Integer);
         var legLength = insert.Parameters.Add("$legLength", SqliteType.Real);
+        var local = insert.Parameters.Add("$local", SqliteType.Text);
         foreach (var record in records)
         {
             type.Value = record.ObjectType;
@@ -694,6 +741,7 @@ public sealed class ModelCatalog
             colorBlue.Value = record.ColorMapping.Blue;
             colorAlpha.Value = record.ColorMapping.Alpha;
             legLength.Value = (object?)record.LegLength ?? DBNull.Value;
+            local.Value = record.NameLocal;
             insert.ExecuteNonQuery();
         }
 

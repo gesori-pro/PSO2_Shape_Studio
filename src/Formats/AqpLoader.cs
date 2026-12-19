@@ -55,6 +55,9 @@ public static class AqpLoader
         var genericMaterials = model.GetUniqueMaterials(out var meshMaterialMapping);
         var decodedTextures = new Dictionary<string, RenderTexture>(StringComparer.OrdinalIgnoreCase);
         var sourceTextureCategory = SourceTextureCategory(sourceName);
+        if (IsNgsCast(sourceName) && bodyColorMapping is not { UsesAny: true })
+            bodyColorMapping = new Pso2ColorMapping(
+                Pso2ColorChannel.Cast1, Pso2ColorChannel.Cast2, Pso2ColorChannel.Cast3, Pso2ColorChannel.Cast4);
         var materials = genericMaterials.Select(material =>
         {
             var logicalTextures = material.texNames?.Select(value => value?.ToString() ?? "").ToArray() ?? [];
@@ -126,8 +129,11 @@ public static class AqpLoader
 
         for (var meshIndex = 0; meshIndex < meshes.Length; meshIndex++)
         {
-            var source = model.vtxlList[meshIndex];
             var mesh = model.meshList[meshIndex];
+            // Some CAST meshes reference a different VSET even with one buffer per mesh.
+            if ((uint)mesh.vsetIndex >= model.vtxlList.Count || (uint)mesh.psetIndex >= model.strips.Count)
+                throw new InvalidDataException($"Mesh {meshIndex} references a missing VSET or PSET.");
+            var source = model.vtxlList[mesh.vsetIndex];
             var positions = source.vertPositions.ToArray();
             var normals = CopyOrFill(source.vertNormals, positions.Length, Vector3.UnitZ);
             var uv = CopyOrFill(source.uv1List, positions.Length, Vector2.Zero);
@@ -161,7 +167,7 @@ public static class AqpLoader
 
             // AML tracks whether this PSET stores a real strip or a flat NGS
             // triangle list and applies the correct conversion for both.
-            var sourceTriangles = model.strips[meshIndex].GetTriangles();
+            var sourceTriangles = model.strips[mesh.psetIndex].GetTriangles();
             var triangles = new int[checked(sourceTriangles.Count * 3)];
             for (var index = 0; index < sourceTriangles.Count; index++)
             {
@@ -198,28 +204,32 @@ public static class AqpLoader
         return new RenderModel(sourceName, meshes, materials, DetectBodyType(sourceName));
     }
 
-    public static Pso2BodyType DetectBodyType(string sourceName)
+    public static Pso2BodyType DetectBodyType(string sourceName) => RebootBodyId(sourceName) switch
+    {
+        >= 100000 and < 200000 or >= 300000 and < 400000 => Pso2BodyType.Type1,
+        >= 200000 and < 300000 or >= 400000 and < 500000 => Pso2BodyType.Type2,
+        _ => Pso2BodyType.Unknown,
+    };
+
+    public static bool IsNgsCast(string sourceName) => RebootBodyId(sourceName) is >= 300000 and < 500000;
+
+    private static int RebootBodyId(string sourceName)
     {
         const string marker = "pl_rbd_";
         var markerIndex = sourceName.LastIndexOf(marker, StringComparison.OrdinalIgnoreCase);
         if (markerIndex < 0)
         {
-            return Pso2BodyType.Unknown;
+            return -1;
         }
 
         var idStart = markerIndex + marker.Length;
         if (idStart + 6 > sourceName.Length ||
             !int.TryParse(sourceName.AsSpan(idStart, 6), out var id))
         {
-            return Pso2BodyType.Unknown;
+            return -1;
         }
 
-        return id switch
-        {
-            >= 100000 and < 200000 => Pso2BodyType.Type1,
-            >= 200000 and < 300000 => Pso2BodyType.Type2,
-            _ => Pso2BodyType.Unknown,
-        };
+        return id;
     }
 
     /// <summary>
@@ -433,7 +443,7 @@ public static class AqpLoader
             ? sourceName[(separator + 2)..]
             : sourceName;
         var stem = Path.GetFileNameWithoutExtension(entryName);
-        foreach (var category in new[] { "bw", "bd", "ow", "iw" })
+        foreach (var category in new[] { "bw", "bd", "ow", "iw", "rm", "lg" })
         {
             if (stem.EndsWith($"_{category}", StringComparison.OrdinalIgnoreCase))
             {

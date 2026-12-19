@@ -171,6 +171,12 @@
                                 Classes="small" />
                       <CheckBox x:Name="WearCostumeCheck" Content="Costume" IsChecked="True"
                                 Classes="small" />
+                      <CheckBox x:Name="WearCastBodyCheck" Content="CAST Body" IsChecked="True"
+                                Classes="small" />
+                      <CheckBox x:Name="WearCastArmsCheck" Content="CAST Arms" IsChecked="True"
+                                Classes="small" />
+                      <CheckBox x:Name="WearCastLegsCheck" Content="CAST Legs" IsChecked="True"
+                                Classes="small" />
                     </WrapPanel>
                     <Border Grid.Row="2" Background="{DynamicResource PanelSurfaceBrush}" CornerRadius="6" Padding="4">
                       <ListBox x:Name="ModelSearchResultsList" ItemsSource="{Binding SearchResults}">
@@ -206,7 +212,7 @@
                     <ItemsControl ItemsSource="{Binding Models}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="local:ModelEntry">
-                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="2,1">
+                          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6" Margin="2,1">
                             <!-- A TextBlock, so the underscores of file names are not
                                  taken as access keys. -->
                             <CheckBox IsChecked="{Binding Visible}"
@@ -214,7 +220,11 @@
                                       VerticalAlignment="Center">
                               <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap" />
                             </CheckBox>
-                            <Button Grid.Column="1" Content="×" Width="28" Height="26" Padding="0"
+                            <Button Grid.Column="1" Content="{Binding AqmLabel}" IsVisible="{Binding IsCastPart}"
+                                    Classes.accent="{Binding EditingAqm}"
+                                    Classes="small" ToolTip.Tip="{Binding EditPartLabel}"
+                                    AutomationProperties.Name="{Binding EditPartLabel}" Click="EditCastPart" />
+                            <Button Grid.Column="2" Content="×" Width="28" Height="26" Padding="0"
                                     FontSize="16" Classes="subtle" ToolTip.Tip="{Binding RemoveLabel}"
                                     Click="RemoveModel" />
                           </Grid>

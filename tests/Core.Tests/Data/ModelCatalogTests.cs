@@ -13,7 +13,8 @@ public sealed class ModelCatalogTests
         Assert.NotNull(item);
         Assert.Equal("N-コンバットジャケットT2[Ba]", item.Japanese);
         Assert.Equal("N-Combat Jacket T2 [Ba]", item.GlobalEnglish);
-        Assert.Equal(36_954, ModManagerItemNames.Count);
+        Assert.Equal("Venatrix Body", ModManagerItemNames.Find("cast_body", 400940)?.GlobalEnglish);
+        Assert.Equal(37_846, ModManagerItemNames.Count);
     }
 
     [Theory]
@@ -67,6 +68,15 @@ public sealed class ModelCatalogTests
                 Assert.Contains(record.ObjectType, ModelCatalog.WearObjectTypes));
             Assert.DoesNotContain(restricted, record => record.ObjectType == "hair");
             Assert.Contains(restricted, record => record.ObjectType == "setwear");
+
+            var parts = catalog.Search("400940", 100, ModelCatalog.WearObjectTypes, ngsCastOnly: true);
+            Assert.Equal(["cast_arms", "cast_body", "cast_legs"], parts.Select(p => p.ObjectType));
+            Assert.Equal("Venatrix Body", Assert.Single(catalog.Search("베나트릭스")).NameEnglish);
+            Assert.Equal(400940, Assert.Single(catalog.Search("", 1, ["cast_arms"], ngsCastOnly: true)).Id);
+            Assert.Equal(2, catalog.Search("", 100, ["cast_arms"]).Count);
+            Assert.Equal("cast_arms", catalog.FindWearByFile("pl_am_400940_ex.ice")?.ObjectType);
+            Assert.Equal("cast_body", catalog.FindWearByFile("pl_bd_400940.ice")?.ObjectType);
+            Assert.Equal("cast_legs", catalog.FindWearByFile("pl_lg_400940.ice")?.ObjectType);
         }
         finally
         {
@@ -315,6 +325,17 @@ public sealed class ModelCatalogTests
                 'character/making_reboot/pl_bd_205990.ice', 'd', NULL, NULL, NULL, 100400,
                 3, 4, 0, 0, 1.09467
             );
+            INSERT INTO objects VALUES
+                ('cast_arms', 40001, 40001, '', 'Legacy Arms', 'character/making/pl_am_40001.ice',
+                 'e', NULL, NULL, NULL, NULL, 0, 0, 0, 0, NULL),
+                ('cast_arms', 400940, 400940, '', 'Venatrix Arms', 'character/making_reboot/pl_am_400940.ice',
+                 'f', 'character/making_reboot_ex/pl_am_400940_ex.ice', 'g', NULL, NULL, 0, 0, 0, 0, NULL),
+                ('cast_body', 400940, 400940, '', 'Venatrix Body', 'character/making_reboot/pl_bd_400940.ice',
+                 'h', NULL, NULL, NULL, NULL, 0, 0, 0, 0, NULL),
+                ('cast_legs', 400940, 400940, '', 'Venatrix Legs', 'character/making_reboot/pl_lg_400940.ice',
+                 'i', NULL, NULL, NULL, NULL, 0, 0, 0, 0, NULL);
+            ALTER TABLE objects ADD COLUMN name_local TEXT NOT NULL DEFAULT '';
+            UPDATE objects SET name_local='베나트릭스 바디' WHERE object_type='cast_body' AND id=400940;
             """;
         command.ExecuteNonQuery();
     }

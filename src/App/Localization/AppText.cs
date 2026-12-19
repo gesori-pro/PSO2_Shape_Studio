@@ -55,6 +55,8 @@ public enum AppText
     CharacterPickerType,
     AqmLoadTitle,
     AqmFileType,
+    EditCastPart,
+    InvalidShapeMotion,
     AqmSaveTitle,
     AqmSaved,
     AqmSaveFailed,

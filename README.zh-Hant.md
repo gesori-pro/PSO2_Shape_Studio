@@ -6,7 +6,7 @@ PSO2 Shape Studio 是一款 Windows 桌面工具，透過服裝體型調整 AQM 
 微調 PSO2 與 PSO2:NGS 的角色體型。不需要 Blender，即可一邊預覽模型、
 一邊以滑桿套用、編輯並儲存這些後製調整。
 
-> **目前版本：** [1.6.1](https://github.com/gesori-pro/PSO2_Shape_Studio/releases/tag/v1.6.1)。
+> **目前版本：** [1.7.0](https://github.com/gesori-pro/PSO2_Shape_Studio/releases/tag/v1.7.0)。
 > 請從發佈頁面下載最新的免安裝 Windows x64 版本。
 
 ## 功能
@@ -30,7 +30,10 @@ PSO2 Shape Studio 是一款 Windows 桌面工具，透過服裝體型調整 AQM 
   持檔案按鈕可及。
 - 選擇本機 PSO2 遊戲資料夾、驗證其資料結構，並重建模型搜尋快取。
 - 以名稱、ID、檔名或 MD5 搜尋可穿戴模型，並可將結果篩選為基底服、套裝、
-  外套與舊版服裝（Totalwear）。
+  外套、舊版服裝（Totalwear）或 NGS CAST 部件。
+- 按下已載入的 CAST 軀幹、手臂或腿部旁的 **AQM** 即可編輯對應部件。
+  切換部件會保留修改，請逐一儲存。原始封存檔中沒有 `_sa.aqm` 時可以新建，
+  遊戲能否讀取新增檔案尚未驗證。
 - 選擇套裝時，自動載入與其連結的外套與貼身衣。
 - 在型錄資料可用時顯示英文（Global）與日文物品名稱。
 - 從本機遊戲資料選擇 Type 1 / Type 2 皮膚貼圖。

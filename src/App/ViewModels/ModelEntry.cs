@@ -20,6 +20,21 @@ public sealed class ModelEntry : INotifyPropertyChanged
     public event EventHandler? VisibilityChanged;
 
     public RenderModel Model { get; }
+    public bool IsCastPart => AqpLoader.IsNgsCast(Model.SourcePath);
+    public bool EditingAqm { get; private set; }
+    public string AqmLabel { get; private set; } = "AQM";
+
+    public void SetAqmState(bool editing, bool dirty)
+    {
+        var label = dirty ? "AQM *" : "AQM";
+        if (EditingAqm == editing && AqmLabel == label) return;
+        EditingAqm = editing;
+        AqmLabel = label;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(EditingAqm)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AqmLabel)));
+    }
+
+    public string EditPartLabel => AppLocalizer.Text(_language, AppText.EditCastPart);
     public string RemoveLabel => AppLocalizer.Text(_language, AppText.RemoveModel);
     public string DisplayName
     {
@@ -53,5 +68,6 @@ public sealed class ModelEntry : INotifyPropertyChanged
 
         _language = language;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RemoveLabel)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(EditPartLabel)));
     }
 }

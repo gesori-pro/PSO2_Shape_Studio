@@ -76,7 +76,7 @@ public partial class MainWindow : Window
         {
             var query = ModelSearchBox.Text ?? "";
             var categories = SelectedSearchCategories();
-            var records = await Task.Run(() => _catalog.Search(query, 100, categories));
+            var records = await Task.Run(() => _catalog.Search(query, 100, categories, ngsCastOnly: true));
             SearchResults.Clear();
             foreach (var record in records)
             {
@@ -104,11 +104,14 @@ public partial class MainWindow : Window
     /// </summary>
     private IReadOnlyCollection<string> SelectedSearchCategories()
     {
-        var selected = new List<string>(4);
+        var selected = new List<string>(ModelCatalog.WearObjectTypes.Count);
         if (WearBasewearCheck.IsChecked == true) selected.Add("basewear");
         if (WearOuterwearCheck.IsChecked == true) selected.Add("outerwear");
         if (WearSetwearCheck.IsChecked == true) selected.Add("setwear");
         if (WearCostumeCheck.IsChecked == true) selected.Add("costume");
+        if (WearCastBodyCheck.IsChecked == true) selected.Add("cast_body");
+        if (WearCastArmsCheck.IsChecked == true) selected.Add("cast_arms");
+        if (WearCastLegsCheck.IsChecked == true) selected.Add("cast_legs");
         return selected.Count > 0 ? selected : ModelCatalog.WearObjectTypes;
     }
 
@@ -326,10 +329,8 @@ public partial class MainWindow : Window
     private IReadOnlyList<(string Path, ModelCatalogRecord Record)> ResolveLinkedWear(
         ModelCatalogRecord record)
     {
-        if (_catalog is null || _dataLocator is null)
-        {
+        if (_catalog is null || _dataLocator is null || record.ObjectType.StartsWith("cast_", StringComparison.Ordinal))
             return [];
-        }
 
         var paths = new List<(string Path, ModelCatalogRecord Record)>(2);
         void Add(string objectType, int? id)
@@ -393,7 +394,8 @@ public partial class MainWindow : Window
             }
 
             mappings[path] = ToColorMapping(record.ColorMapping);
-            legLength ??= record.LegLength;
+            if (record.ObjectType == "cast_legs") legLength = record.LegLength;
+            else if (record.ObjectType != "cast_body") legLength ??= record.LegLength;
         }
 
         return (mappings.Count > 0 ? mappings : null, legLength);

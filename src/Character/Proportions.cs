@@ -26,6 +26,28 @@ public static class Proportions
     private const string MinimumKey = "atMin(slider=-127)";
     private const string MaximumKey = "atMax(slider=+127)";
 
+    // Arm and leg AQN files omit most of the body. Their shape AQM still uses
+    // the full T1/T2 body order, including eight nodes with no proportion keys.
+    private static readonly Lazy<Dictionary<int, string>> BodyNodes = new(() =>
+    {
+        using var stream = EmbeddedData.Open("Data.Proportions.pl_cmakemot_b_fh_rb.json");
+        using var table = JsonDocument.Parse(stream);
+        var nodes = new Dictionary<int, string>
+        {
+            [1] = "body_root", [9] = "l_legadd", [16] = "r_legadd",
+            [29] = "l_armadd", [40] = "r_armadd", [48] = "c_backadd", [171] = "camera_target",
+        };
+        foreach (var bone in table.RootElement.GetProperty("_frame0").EnumerateObject())
+        {
+            var (index, name) = SplitBoneKey(bone.Name);
+            if (index is int id) nodes.Add(id, name);
+        }
+        return nodes;
+    });
+
+    public static IReadOnlyDictionary<int, string> BodyNodeNames(string rootName) =>
+        new Dictionary<int, string>(BodyNodes.Value) { [0] = rootName };
+
     private static readonly HashSet<string> TopLevelFields =
     [
         "neckVerts.X", "neckVerts.Y", "neckVerts.Z",

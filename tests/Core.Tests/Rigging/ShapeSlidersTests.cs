@@ -67,9 +67,9 @@ public sealed class ShapeSlidersTests
     [Fact]
     public void DefinitionsIncludeBodyRootHeightBeforeNormativeShapeGroups()
     {
-        Assert.Equal(16, ShapeSliders.Groups.Count);
+        Assert.Equal(20, ShapeSliders.Groups.Count);
         Assert.Equal(
-            ["bodyroot", "breast", "breast2", "cbreast2", "clav", "waist", "hip", "pelvis", "hiptw", "thigh", "thightw", "thightw2", "calf0", "calf", "foot", "hand"],
+            ["bodyroot", "breast", "breast2", "cbreast2", "clav", "waist", "spine2", "hip", "pelvis", "hiptw", "thigh", "thightw", "thightw2", "calf0", "calf", "foot", "upperarm", "upperarmtw", "forearm", "hand"],
             ShapeSliders.Groups.Select(group => group.Key));
         var bodyRoot = ShapeSliders.Groups[0];
         Assert.Equal("body_root", bodyRoot.LeftBone);

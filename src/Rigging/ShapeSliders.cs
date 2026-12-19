@@ -134,6 +134,7 @@ public static class ShapeSliders
         Group("cbreast2", "Center Breast Scale", "c_breast_scale", null, ("c_breast_scale", 130)),
         Group("clav", "Clavicle", "l_clavicle", "r_clavicle", false, ("l_clavicle", 22), ("r_clavicle", 30)),
         Group("waist", "Waist", "spine1_2", null, ("spine1_2", 132)),
+        Group("spine2", "Upper Torso", "spine2", null, ("spine2", 21)),
         Group("hip", "Hip", "hip", null, ("hip", 2)),
         Group("pelvis", "Pelvis", "pelvis", null, ("pelvis", 3)),
         Group("hiptw", "Hip Twist", "l_hip_tw", "r_hip_tw", ("l_hip_tw", 50), ("r_hip_tw", 51)),
@@ -143,6 +144,9 @@ public static class ShapeSliders
         Group("calf0", "Calf Upper", "l_calf0_alt", "r_calf0_alt", ("l_calf0_alt", 55), ("r_calf0_alt", 66)),
         Group("calf", "Calf", "l_calf_alt", "r_calf_alt", ("l_calf_alt", 56), ("r_calf_alt", 67)),
         Group("foot", "Foot", "l_foot_alt", "r_foot_alt", ("l_foot_alt", 57), ("r_foot_alt", 68)),
+        Group("upperarm", "Upper Arm", "l_upperarm", "r_upperarm", ("l_upperarm", 23), ("r_upperarm", 31)),
+        Group("upperarmtw", "Upper Arm Twist", "l_upperarm_tw", "r_upperarm_tw", ("l_upperarm_tw", 24), ("r_upperarm_tw", 32)),
+        Group("forearm", "Forearm", "l_forearm", "r_forearm", ("l_forearm", 25), ("r_forearm", 33)),
         HandGroup(),
     ];
 
@@ -248,6 +252,25 @@ public static class ShapeSliders
         }
 
         return configured;
+    }
+
+    // CAST variants can use only a twist bone, leaving the main joint unweighted.
+    public static string PreferredCastGroup(RenderModel model, AqnSkeleton skeleton)
+    {
+        var weights = new float[skeleton.Bones.Count];
+        foreach (var mesh in model.Meshes)
+        for (var i = 0; i < mesh.VertexCount; i++)
+        for (var channel = 0; channel < 4; channel++)
+        {
+            var weight = mesh.Weights[i][channel];
+            var index = mesh.PaletteIndices[i][channel];
+            if (weight <= 0 || index >= mesh.Palette.Length) continue;
+            var bone = mesh.Palette[index];
+            if ((uint)bone < weights.Length) weights[bone] += weight;
+        }
+        var byName = skeleton.Bones.ToLookup(b => b.Name, b => weights[b.Index], StringComparer.OrdinalIgnoreCase);
+        return Groups.MaxBy(g => g.Key == "bodyroot" ? 0f :
+            byName[g.LeftBone].Sum() + (g.RightBone is null ? 0 : byName[g.RightBone].Sum()))!.Key;
     }
 
     public static SkeletonPose Apply(

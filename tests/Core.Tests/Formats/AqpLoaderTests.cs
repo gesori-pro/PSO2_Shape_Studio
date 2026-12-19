@@ -9,6 +9,16 @@ public sealed class AqpLoaderTests
 {
     private static string AqpPath => TestPaths.ReferenceAqp;
 
+    [ExternalDataFact("PSO2_GAME_DIR")]
+    public void ReorderedCastArmVertexBuffersFollowMeshReferences()
+    {
+        var locator = new Pso2DataLocator(TestPaths.GameDirectory);
+        var path = locator.Resolve("character/making_reboot/pl_am_400290.ice")!.Path;
+        var model = Assert.Single(ModelArchiveLoader.Load(path).Models);
+        Assert.Equal([5488, 376], model.Meshes.Select(mesh => mesh.VertexCount));
+        Assert.All(model.Meshes, mesh => Assert.Equal(mesh.VertexCount - 1, mesh.Triangles.Max()));
+    }
+
     [ExternalDataFact("PSO2_SHAPE_TEST_DATA")]
     public void LoadReferenceModelMatchesIndependentCountsAndNormalizesWeights()
     {
@@ -93,6 +103,9 @@ public sealed class AqpLoaderTests
     [Theory]
     [InlineData("pl_rbd_100000_bw.aqp", Pso2BodyType.Type1)]
     [InlineData("archive::pl_rbd_299999_bd.aqp", Pso2BodyType.Type2)]
+    [InlineData("archive::pl_rbd_300070_rm.aqp", Pso2BodyType.Type1)]
+    [InlineData("pl_rbd_400940_lg.aqp", Pso2BodyType.Type2)]
+    [InlineData("pl_rbd_500000_bd.aqp", Pso2BodyType.Unknown)]
     [InlineData("model.aqp", Pso2BodyType.Unknown)]
     public void DetectBodyTypeUsesNgsRebootModelId(string source, Pso2BodyType expected) =>
         Assert.Equal(expected, AqpLoader.DetectBodyType(source));
