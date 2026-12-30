@@ -1,6 +1,7 @@
 using System.Numerics;
 using Avalonia;
 using Avalonia.Input;
+using Pso2ShapeStudio.Rigging;
 
 namespace Pso2ShapeStudio.App.Rendering;
 
@@ -8,6 +9,7 @@ namespace Pso2ShapeStudio.App.Rendering;
 // only rendering side effect is requesting the next frame.
 public sealed partial class ModelViewport
 {
+    private const float VerticalFov = MathF.PI / 4;
     private const float DefaultYaw = -0.55f;
     private const float DefaultPitch = 0.08f;
     private const float DefaultDistance = 2.6f;
@@ -99,15 +101,54 @@ public sealed partial class ModelViewport
         ReportCameraState();
     }
 
-    private void ResetCamera()
+    public void FocusFace(Vector3 head)
+    {
+        _focus = head + new Vector3(0, 0.054f + Volatile.Read(ref _groundLift), 0);
+        _yaw = _pitch = _modelYaw = 0;
+        _distance = 0.52f;
+        RequestNextFrameRendering();
+        ReportCameraState();
+    }
+
+    public void ResetCamera()
     {
         _focus = DefaultFocus;
         _yaw = DefaultYaw;
         _pitch = DefaultPitch;
         _distance = DefaultDistance;
         _modelYaw = 0f;
+        if (FrameCharacter && _pendingSkinMatrices.Length != 0) FitVisibleParts();
         RequestNextFrameRendering();
         ReportCameraState();
+    }
+
+    public bool FrameCharacter { get; set; }
+
+    private void FitVisibleParts()
+    {
+        // Project the posed vertices onto the camera axes so tall CASTs and wide accessories fit.
+        var view = Matrix4x4.CreateLookAt(CameraPosition() - _focus, Vector3.Zero, Vector3.UnitY);
+        var min = new Vector3(float.PositiveInfinity);
+        var max = new Vector3(float.NegativeInfinity);
+        var transform = ModelTransform();
+        foreach (var mesh in _pendingModels.SelectMany(m => m.Meshes))
+        {
+            if (!IsMeshPartVisible(mesh.Part, _hiddenMeshPartMask) ||
+                mesh.Palette.Any(i => (uint)i >= _pendingSkinMatrices.Length)) continue;
+            for (var i = 0; i < mesh.VertexCount; i++)
+            {
+                var position = CpuSkinning.TransformPosition(mesh.Positions[i], mesh.Weights[i],
+                    mesh.PaletteIndices[i], mesh.Palette, _pendingSkinMatrices);
+                var point = Vector3.TransformNormal(Vector3.Transform(position, transform), view);
+                min = Vector3.Min(min, point);
+                max = Vector3.Max(max, point);
+            }
+        }
+        if (!float.IsFinite(max.Y) || max.Y <= min.Y) return;
+        var aspect = (float)(Bounds.Width / Math.Max(Bounds.Height, 1));
+        var extent = Math.Max(max.Y - min.Y, (max.X - min.X) / Math.Max(aspect, 0.1f));
+        _focus = Vector3.TransformNormal((min + max) / 2, Matrix4x4.Transpose(view));
+        _distance = Math.Clamp(0.55f * extent / MathF.Tan(VerticalFov / 2) + (max.Z - min.Z) / 2, 0.25f, 20);
     }
 
     private void ReportCameraState() => CameraChanged?.Invoke(
@@ -139,7 +180,7 @@ public sealed partial class ModelViewport
     {
         var view = Matrix4x4.CreateLookAt(CameraPosition(), _focus, Vector3.UnitY);
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(
-            45f * MathF.PI / 180f,
+            VerticalFov,
             Math.Max(aspect, 0.01f),
             0.01f,
             100f);

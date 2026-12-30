@@ -83,7 +83,12 @@ public sealed record RenderMaterial(
     RenderTexture? MultiTexture = null,
     Pso2ColorMapping ColorMapping = default,
     RenderTextureUvSets TextureUvSets = default,
-    MaterialBlendMode BlendMode = MaterialBlendMode.Opaque)
+    MaterialBlendMode BlendMode = MaterialBlendMode.Opaque,
+    RenderTextureSet? Paint = null,
+    bool MultiplyColor = false,
+    RenderTexture? HairAlpha = null,
+    float EyeGlint = 0,
+    float AlphaScale = 1)
 {
     public bool IsTransparent => BlendMode is
         MaterialBlendMode.AlphaBlend or MaterialBlendMode.Additive;
@@ -198,6 +203,7 @@ public sealed record RenderModel(
             material.MaskTexture?.Name,
             material.NormalTexture?.Name,
             material.MultiTexture?.Name,
+            material.HairAlpha?.Name,
         })
         .Where(name => name is not null)
         .Distinct(StringComparer.OrdinalIgnoreCase)

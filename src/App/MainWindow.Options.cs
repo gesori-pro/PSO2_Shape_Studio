@@ -161,14 +161,14 @@ public partial class MainWindow : Window
     private void RestoreSidebarWidth(double? width)
     {
         var value = double.IsFinite(width ?? double.NaN) ? width!.Value : 420;
-        RootLayout.ColumnDefinitions[3].Width = new GridLength(
+        RootLayout.ColumnDefinitions[2].Width = new GridLength(
             Math.Clamp(value, 400, 760),
             GridUnitType.Pixel);
     }
 
     private double CurrentSidebarWidth()
     {
-        var column = RootLayout.ColumnDefinitions[3];
+        var column = RootLayout.ColumnDefinitions[2];
         return column.ActualWidth >= 400
             ? column.ActualWidth
             : Math.Clamp(column.Width.Value, 400, 760);

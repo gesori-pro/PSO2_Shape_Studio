@@ -80,6 +80,7 @@ public sealed partial class ModelViewport : OpenGlControlBase
     private int _hasMuscleNormalLocation = -1;
     private int _muscleNormalTextureLocation = -1;
     private int _hasMuscleMultiLocation = -1;
+    private int _paintLocation, _hairAlphaLocation, _glintLocation;
     private int _muscleMultiTextureLocation = -1;
     private int _diffuseUvSetLocation = -1;
     private int _maskUvSetLocation = -1;
@@ -91,7 +92,7 @@ public sealed partial class ModelViewport : OpenGlControlBase
     private int _color4Location = -1;
     private int _colorChannelsLocation = -1;
     private int _multiplyColorLocation = -1;
-    private int _alphaCutoffLocation = -1;
+    private int _alphaParamsLocation = -1;
     private int _blendModeLocation = -1;
 
     private Vector3 _background = new(0.055f, 0.065f, 0.08f);
@@ -241,6 +242,14 @@ public sealed partial class ModelViewport : OpenGlControlBase
             _hasMuscleNormalLocation = _gl.GetUniformLocation(_program, "uHasMuscleNormal");
             _muscleNormalTextureLocation = _gl.GetUniformLocation(_program, "uMuscleNormalTexture");
             _hasMuscleMultiLocation = _gl.GetUniformLocation(_program, "uHasMuscleMulti");
+            _hairAlphaLocation = _gl.GetUniformLocation(_program, "uHasHairAlpha");
+            _glintLocation = _gl.GetUniformLocation(_program, "uEyeGlint");
+            _paintLocation = _gl.GetUniformLocation(_program, "uHasPaint");
+            _gl.UseProgram(_program);
+            _gl.Uniform1(_gl.GetUniformLocation(_program, "uPaintColor"), 12);
+            _gl.Uniform1(_gl.GetUniformLocation(_program, "uPaintMask"), 13);
+            _gl.Uniform1(_gl.GetUniformLocation(_program, "uPaintNormal"), 14);
+            _gl.Uniform1(_gl.GetUniformLocation(_program, "uPaintMulti"), 15);
             _muscleMultiTextureLocation = _gl.GetUniformLocation(_program, "uMuscleMultiTexture");
             _diffuseUvSetLocation = _gl.GetUniformLocation(_program, "uDiffuseUvSet");
             _maskUvSetLocation = _gl.GetUniformLocation(_program, "uMaskUvSet");
@@ -252,7 +261,7 @@ public sealed partial class ModelViewport : OpenGlControlBase
             _color4Location = _gl.GetUniformLocation(_program, "uColor4");
             _colorChannelsLocation = _gl.GetUniformLocation(_program, "uColorChannels");
             _multiplyColorLocation = _gl.GetUniformLocation(_program, "uMultiplyColor");
-            _alphaCutoffLocation = _gl.GetUniformLocation(_program, "uAlphaCutoff");
+            _alphaParamsLocation = _gl.GetUniformLocation(_program, "uAlphaParams");
             _blendModeLocation = _gl.GetUniformLocation(_program, "uBlendMode");
 
             CreateShadowResources(_gl);
@@ -414,6 +423,9 @@ public sealed partial class ModelViewport : OpenGlControlBase
             // The translucent surface writes depth before the models. From a
             // normal above-floor view, geometry above Y=0 stays visible while
             // geometry below it is cleanly hidden at the intersection.
+            _gl.Uniform1(_paintLocation, 0);
+            _gl.Uniform1(_hairAlphaLocation, 0);
+            _gl.Uniform1(_glintLocation, 0);
             _gl.Uniform1(_gameMaterialLocation, 0);
             DrawFloorSurface(_gl);
             _gl.UniformMatrix4(_modelTransformLocation, 1, false, (float*)&modelTransform);
@@ -518,7 +530,21 @@ public sealed partial class ModelViewport : OpenGlControlBase
                     mesh.ColorChannels.W);
                 _gl.Uniform1(_multiplyColorLocation, mesh.MultiplyColor ? 1 : 0);
                 _gl.Uniform1(_skinMaterialLocation, mesh.SkinMaterial ? 1 : 0);
-                _gl.Uniform1(_alphaCutoffLocation, mesh.AlphaCutoff);
+                _gl.Uniform1(_hairAlphaLocation, mesh.HairAlpha != 0 ? 1 : 0);
+                _gl.Uniform1(_glintLocation, mesh.EyeGlint);
+                _gl.Uniform1(_paintLocation, mesh.PaintColor != 0 ? 1 : 0);
+                if (mesh.PaintColor != 0)
+                {
+                    _gl.ActiveTexture(TextureUnit.Texture12);
+                    _gl.BindTexture(TextureTarget.Texture2D, mesh.PaintColor);
+                    _gl.ActiveTexture(TextureUnit.Texture13);
+                    _gl.BindTexture(TextureTarget.Texture2D, mesh.PaintMask);
+                    _gl.ActiveTexture(TextureUnit.Texture14);
+                    _gl.BindTexture(TextureTarget.Texture2D, mesh.PaintNormal);
+                    _gl.ActiveTexture(TextureUnit.Texture15);
+                    _gl.BindTexture(TextureTarget.Texture2D, mesh.PaintMulti);
+                }
+                _gl.Uniform2(_alphaParamsLocation, mesh.AlphaCutoff, mesh.AlphaScale);
                 _gl.Uniform1(_blendModeLocation, mode);
                 _gl.ActiveTexture(TextureUnit.Texture0);
                 _gl.BindTexture(TextureTarget.Texture2D, mesh.Texture);
@@ -529,7 +555,8 @@ public sealed partial class ModelViewport : OpenGlControlBase
                 _gl.ActiveTexture(TextureUnit.Texture3);
                 _gl.BindTexture(TextureTarget.Texture2D, mesh.MultiTexture);
                 _gl.ActiveTexture(TextureUnit.Texture5);
-                _gl.BindTexture(TextureTarget.Texture2D, mesh.MuscleTexture);
+                // Hair never blends muscle maps. Share unit 5 to stay within GLES's 16 units.
+                _gl.BindTexture(TextureTarget.Texture2D, mesh.HairAlpha != 0 ? mesh.HairAlpha : mesh.MuscleTexture);
                 _gl.ActiveTexture(TextureUnit.Texture6);
                 _gl.BindTexture(TextureTarget.Texture2D, mesh.MuscleMaskTexture);
                 _gl.ActiveTexture(TextureUnit.Texture7);
@@ -546,6 +573,9 @@ public sealed partial class ModelViewport : OpenGlControlBase
             }
 
             _gl.UniformMatrix4(_modelTransformLocation, 1, false, (float*)&identityTransform);
+            _gl.Uniform1(_paintLocation, 0);
+            _gl.Uniform1(_hairAlphaLocation, 0);
+            _gl.Uniform1(_glintLocation, 0);
             _gl.Uniform1(_gameMaterialLocation, 0);
             DrawFloorGrid(_gl);
             _gl.DepthMask(true);
@@ -1056,6 +1086,7 @@ public sealed partial class ModelViewport : OpenGlControlBase
             var muscleMultiTexture = muscleTextures.Multi is null
                 ? 0
                 : GetOrUploadTexture(api, muscleTextures.Multi, srgb: false);
+            uint Paint(RenderTexture? map) => map == null ? 0 : GetOrUploadTexture(api, map, srgb: false);
             var mapping = material.ColorMapping;
             var result = new GpuMesh(
                 boneBuffer,
@@ -1072,6 +1103,12 @@ public sealed partial class ModelViewport : OpenGlControlBase
                 muscleMaskTexture,
                 muscleNormalTexture,
                 muscleMultiTexture,
+                Paint(material.Paint?.Diffuse),
+                Paint(material.Paint?.Mask),
+                Paint(material.Paint?.Normal),
+                Paint(material.Paint?.Multi),
+                Paint(material.HairAlpha),
+                material.EyeGlint,
                 material.BaseColor,
                 colors[mapping.Red],
                 colors[mapping.Green],
@@ -1082,9 +1119,9 @@ public sealed partial class ModelViewport : OpenGlControlBase
                     mapping.Green == Pso2ColorChannel.Unused ? 0f : 1f,
                     mapping.Blue == Pso2ColorChannel.Unused ? 0f : 1f,
                     mapping.Alpha == Pso2ColorChannel.Unused ? 0f : 1f),
+                material.UsesSkinTexture || material.MultiplyColor,
                 material.UsesSkinTexture,
-                material.UsesSkinTexture,
-                material.AlphaCutoff / 255f,
+                material.AlphaCutoff / 255f, material.AlphaScale,
                 material.TextureUvSets,
                 material.BlendMode,
                 MeshCenter(mesh),
@@ -1233,6 +1270,11 @@ public sealed partial class ModelViewport : OpenGlControlBase
             used.Add(mesh.MuscleMaskTexture);
             used.Add(mesh.MuscleNormalTexture);
             used.Add(mesh.MuscleMultiTexture);
+            used.Add(mesh.PaintColor);
+            used.Add(mesh.PaintMask);
+            used.Add(mesh.PaintNormal);
+            used.Add(mesh.PaintMulti);
+            used.Add(mesh.HairAlpha);
         }
 
         List<(RenderTexture Texture, bool Srgb)>? stale = null;
@@ -1288,6 +1330,12 @@ public sealed partial class ModelViewport : OpenGlControlBase
         uint MuscleMaskTexture,
         uint MuscleNormalTexture,
         uint MuscleMultiTexture,
+        uint PaintColor,
+        uint PaintMask,
+        uint PaintNormal,
+        uint PaintMulti,
+        uint HairAlpha,
+        float EyeGlint,
         Vector4 BaseColor,
         Vector4 Color1,
         Vector4 Color2,
@@ -1296,7 +1344,7 @@ public sealed partial class ModelViewport : OpenGlControlBase
         Vector4 ColorChannels,
         bool MultiplyColor,
         bool SkinMaterial,
-        float AlphaCutoff,
+        float AlphaCutoff, float AlphaScale,
         RenderTextureUvSets TextureUvSets,
         MaterialBlendMode BlendMode,
         Vector3 Center,

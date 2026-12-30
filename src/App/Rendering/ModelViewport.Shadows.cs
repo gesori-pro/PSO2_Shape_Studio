@@ -17,7 +17,7 @@ public partial class ModelViewport
     private uint _shadowFramebuffer, _shadowDepth, _shadowProgram;
     private int _shadowViewProjectionLocation = -1, _shadowModelTransformLocation = -1;
     private int _shadowUseSkinningLocation = -1, _shadowDiffuseLocation = -1, _shadowHasTextureLocation = -1;
-    private int _shadowBlendModeLocation = -1, _shadowAlphaCutoffLocation = -1, _shadowUvSetLocation = -1;
+    private int _shadowBlendModeLocation = -1, _shadowAlphaParamsLocation = -1, _shadowUvSetLocation = -1, _shadowHairAlphaLocation = -1;
     private int _useShadowLocation = -1, _shadowMatrixLocation = -1, _shadowMapLocation = -1;
 
     private const string ShadowVertexShader = """
@@ -68,12 +68,14 @@ public partial class ModelViewport
         uniform sampler2D uDiffuseTexture;
         uniform bool uHasTexture;
         uniform int uBlendMode;
-        uniform float uAlphaCutoff;
+        uniform vec2 uAlphaParams;
+        uniform bool uHairAlpha;
 
         void main()
         {
-            float alpha = uHasTexture ? texture(uDiffuseTexture, vUv).a : 1.0;
-            if (uBlendMode == 1 && alpha <= uAlphaCutoff) discard;
+            vec4 texel = uHasTexture ? texture(uDiffuseTexture, vUv) : vec4(1.0);
+            float alpha = (uHairAlpha ? texel.r : texel.a) * uAlphaParams.y;
+            if (uBlendMode == 1 && alpha <= uAlphaParams.x) discard;
             if (uBlendMode == 4 && alpha < 0.9931) discard;
         }
         """;
@@ -87,7 +89,8 @@ public partial class ModelViewport
         _shadowDiffuseLocation = api.GetUniformLocation(_shadowProgram, "uDiffuseTexture");
         _shadowHasTextureLocation = api.GetUniformLocation(_shadowProgram, "uHasTexture");
         _shadowBlendModeLocation = api.GetUniformLocation(_shadowProgram, "uBlendMode");
-        _shadowAlphaCutoffLocation = api.GetUniformLocation(_shadowProgram, "uAlphaCutoff");
+        _shadowAlphaParamsLocation = api.GetUniformLocation(_shadowProgram, "uAlphaParams");
+        _shadowHairAlphaLocation = api.GetUniformLocation(_shadowProgram, "uHairAlpha");
         _shadowUvSetLocation = api.GetUniformLocation(_shadowProgram, "uUvSet");
         api.UniformBlockBinding(_shadowProgram, api.GetUniformBlockIndex(_shadowProgram, "Bones"), 0);
 
@@ -146,6 +149,16 @@ public partial class ModelViewport
         api.Clear((uint)ClearBufferMask.DepthBufferBit);
         api.Enable(EnableCap.PolygonOffsetFill);
         api.PolygonOffset(2f, 4f);
+        DrawDepthMeshes(api, viewProjection, modelTransform, meshes);
+        api.Disable(EnableCap.PolygonOffsetFill);
+        api.BindVertexArray(0);
+        // clip space -> 0..1 texture and depth range
+        return viewProjection * Matrix4x4.CreateScale(0.5f) * Matrix4x4.CreateTranslation(0.5f, 0.5f, 0.5f);
+    }
+
+    private unsafe void DrawDepthMeshes(GL api, Matrix4x4 viewProjection, Matrix4x4 modelTransform,
+        IEnumerable<GpuMesh> meshes)
+    {
         api.UseProgram(_shadowProgram);
         api.UniformMatrix4(_shadowViewProjectionLocation, 1, false, (float*)&viewProjection);
         api.UniformMatrix4(_shadowModelTransformLocation, 1, false, (float*)&modelTransform);
@@ -161,18 +174,14 @@ public partial class ModelViewport
 
             var mode = mesh.BlendMode == MaterialBlendMode.AlphaBlend ? 4 : (int)mesh.BlendMode;
             api.Uniform1(_shadowBlendModeLocation, mode);
-            api.Uniform1(_shadowAlphaCutoffLocation, mesh.AlphaCutoff);
+            api.Uniform2(_shadowAlphaParamsLocation, mesh.AlphaCutoff, mesh.AlphaScale);
             api.Uniform1(_shadowHasTextureLocation, mesh.Texture != 0 ? 1 : 0);
-            api.Uniform1(_shadowUvSetLocation, mesh.TextureUvSets.Diffuse);
-            api.BindTexture(TextureTarget.Texture2D, mesh.Texture);
+            api.Uniform1(_shadowHairAlphaLocation, mesh.HairAlpha != 0 ? 1 : 0);
+            api.Uniform1(_shadowUvSetLocation, mesh.HairAlpha != 0 ? 0 : mesh.TextureUvSets.Diffuse);
+            api.BindTexture(TextureTarget.Texture2D, mesh.HairAlpha != 0 ? mesh.HairAlpha : mesh.Texture);
             api.BindBufferBase(BufferTargetARB.UniformBuffer, 0, mesh.BoneBuffer);
             api.BindVertexArray(mesh.VertexArray);
             api.DrawElements(PrimitiveType.Triangles, mesh.IndexCount, DrawElementsType.UnsignedInt, null);
         }
-
-        api.Disable(EnableCap.PolygonOffsetFill);
-        api.BindVertexArray(0);
-        // clip space -> 0..1 texture and depth range
-        return viewProjection * Matrix4x4.CreateScale(0.5f) * Matrix4x4.CreateTranslation(0.5f, 0.5f, 0.5f);
     }
 }

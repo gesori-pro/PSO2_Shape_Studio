@@ -145,19 +145,20 @@ public partial class MainWindow : Window
     /// when this load actually brings in geometry, so opening a character
     /// file keeps the outfit's value instead of clearing it.
     /// </param>
-    private async Task LoadPathsAsync(
+    private async Task<bool> LoadPathsAsync(
         IEnumerable<string> inputPaths,
         IReadOnlyDictionary<string, Pso2ColorMapping>? bodyColorMappings = null,
-        float? legLength = null)
+        float? legLength = null, bool replaceWear = false, bool optionalPartners = false)
     {
         var paths = inputPaths
             .Where(path => !string.IsNullOrWhiteSpace(path) && IsSupportedPath(path))
             .Select(Path.GetFullPath)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        if (paths.Length == 0)
+        if (paths.Length == 0) return false;
+        if (paths.FirstOrDefault(CharacterFile.IsSupportedPath) is { } characterPath)
         {
-            return;
+            return await ImportSalonAsync(characterPath, paths.Where(p => !CharacterFile.IsSupportedPath(p)).ToArray());
         }
 
         if (bodyColorMappings is null && legLength is null)
@@ -165,13 +166,27 @@ public partial class MainWindow : Window
             (bodyColorMappings, legLength) = ResolveOpenedWear(paths);
         }
 
+        var wasEnabled = IsEnabled;
         IsEnabled = false;
         StatusText.Text = L(AppText.ReadingFiles);
         try
         {
-            var shownSkeleton = _skeleton;
-            var shownCloth = _clothData;
-            var result = await Task.Run(() => LoadFiles(paths, bodyColorMappings, shownSkeleton, shownCloth));
+            if (replaceWear && _castParts.Values.Any(part => part != _document &&
+                part.Draft is { } draft && part.IsDirty(draft.Profile, draft.ShapeAdjust)))
+                throw new InvalidOperationException(L(AppText.SalonCastDraft));
+            var shownSkeleton = replaceWear ? null : _skeleton;
+            var shownCloth = replaceWear ? null : _clothData;
+            var result = await Task.Run(() => LoadFiles(paths, bodyColorMappings, shownSkeleton, shownCloth, optionalPartners));
+            if (replaceWear)
+            {
+                if (result.Skeleton == null || result.Models.Count == 0)
+                    throw new InvalidDataException(L(AppText.NoLoadableData));
+                foreach (var entry in Models) entry.VisibilityChanged -= ModelVisibilityChanged;
+                Models.Clear();
+                _castParts.Clear();
+                if (result.Shape == null && !IsDocumentDirty && !_document.KeepForPreview)
+                    OpenShapeDocument(new AqmDocument());
+            }
             if (result.Skeleton is not null || result.ClothData is not null)
             {
                 _cloth = result.Cloth;
@@ -181,24 +196,6 @@ public partial class MainWindow : Window
             if (result.Skeleton is not null)
             {
                 _skeleton = result.Skeleton;
-            }
-
-            if (result.Proportions is not null)
-            {
-                _proportions = result.Proportions;
-            }
-
-            if (result.Colors is not null)
-            {
-                _characterColors = result.Colors;
-                _characterColorsFromFile = true;
-                Viewport.SetCharacterColors(_characterColors);
-            }
-
-            if (result.Surface is { } surface)
-            {
-                _characterSurface = surface;
-                Viewport.SetCharacterSurface(_characterSurface);
             }
 
             var explicitAqm = paths.Any(path => Extension(path) == ".aqm");
@@ -226,10 +223,14 @@ public partial class MainWindow : Window
                 _outfitLegLength = legLength;
             }
 
-            RefreshOrnamentControls();
-            RefreshViewportModels();
-            RebuildPose();
-            UpdateCommandAvailability();
+            // Salon imports present the body and all attachments together.
+            if (!replaceWear)
+            {
+                RefreshOrnamentControls();
+                RefreshViewportModels();
+                RebuildPose();
+                UpdateCommandAvailability();
+            }
 
             var parts = new List<string>();
             if (result.Models.Count > 0) parts.Add(L(AppText.ModelsCount, result.Models.Count));
@@ -240,23 +241,23 @@ public partial class MainWindow : Window
             if (_skeleton is not null) parts.Add(L(AppText.BonesCount, _skeleton.Bones.Count));
             if (result.Cloth is not null) parts.Add(L(AppText.ClothParticlesCount, result.Cloth.ParticleCount));
             if (result.ClothProblem is not null) parts.Add(L(AppText.ClothUnavailable, result.ClothProblem));
-            if (result.Proportions is not null)
-            {
-                parts.Add(L(AppText.CharacterBonesCount, result.Proportions.Bones.Count));
-            }
             if (_document == result.Shape && _shapeAdjust is not null)
             {
                 parts.Add(L(AppText.AqmAdjustmentsCount, _shapeAdjust.Adjustments.Count));
             }
+            parts.AddRange(result.Skipped);
             StatusText.Text = parts.Count > 0 ? string.Join(" · ", parts) : L(AppText.NoLoadableData);
+            if (!replaceWear && result.Models.Count > 0) KeepWearCheck.IsChecked = true;
+            return true;
         }
         catch (Exception exception)
         {
             StatusText.Text = L(AppText.LoadFailed, exception.Message);
+            return false;
         }
         finally
         {
-            IsEnabled = true;
+            IsEnabled = wasEnabled;
         }
     }
 
@@ -264,11 +265,9 @@ public partial class MainWindow : Window
         IReadOnlyList<string> paths,
         IReadOnlyDictionary<string, Pso2ColorMapping>? bodyColorMappings,
         AqnSkeleton? existingSkeleton,
-        byte[]? existingClothData)
+        byte[]? existingClothData, bool optionalPartners)
     {
-        ProportionResult? proportions = null;
-        CharacterColorPalette? colors = null;
-        CharacterSurfaceSettings? surface = null;
+        var skipped = new List<string>();
         AqmDocument? shape = null;
         byte[]? clothData = null;
         var archiveEntryCount = 0;
@@ -319,7 +318,10 @@ public partial class MainWindow : Window
                           bodyColorMappings.TryGetValue(path, out var configuredMapping)
                 ? configuredMapping
                 : (Pso2ColorMapping?)null;
-            var archive = ModelArchiveLoader.Load(path, mapping);
+            var archive = optionalPartners && models.Count > 0
+                ? ModelArchiveLoader.LoadIfModel(path, mapping)
+                : ModelArchiveLoader.Load(path, mapping);
+            if (archive == null) continue;
             var map = archive.Skeleton is null ? null : Adopt(archive.Skeleton);
             foreach (var model in archive.Models)
                 AddModel(model, map, archive.ShapeAdjustName, archive.ShapeAdjustData);
@@ -354,15 +356,6 @@ public partial class MainWindow : Window
             }
         }
 
-        var characterPath = paths.FirstOrDefault(CharacterFile.IsSupportedPath);
-        if (characterPath is not null)
-        {
-            var character = CharacterFile.Load(characterPath);
-            proportions = Proportions.Compute(character);
-            colors = CharacterColorPalette.FromCharacter(character);
-            surface = CharacterSurfaceSettings.FromCharacter(character);
-        }
-
         if (explicitAqm is not null)
         {
             var adjustment = ShapeAdjustFile.Load(explicitAqm);
@@ -386,9 +379,7 @@ public partial class MainWindow : Window
         return new LoadResult(
             skeletonChanged ? merged : null,
             models,
-            proportions,
-            colors,
-            surface,
+            skipped,
             shape,
             archiveEntryCount,
             archiveDdsCount,
@@ -433,6 +424,7 @@ public partial class MainWindow : Window
 
         entry.VisibilityChanged -= ModelVisibilityChanged;
         _castParts.Remove(entry);
+        _salonEntries.Remove(entry);
         if (!Models.Remove(entry))
         {
             return;
@@ -453,7 +445,7 @@ public partial class MainWindow : Window
     private void RefreshViewportModels()
     {
         RefreshWorkbench();
-        Viewport.SetModels(Models.Where(entry => entry.Visible).Select(entry => entry.Model));
+        Viewport.SetModels(Models.Where(entry => entry.Visible).Select(DisplayedModel));
         UpdateGroundLift();
     }
 

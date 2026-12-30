@@ -63,6 +63,8 @@ public sealed class CharacterColorPalette
             [Pso2ColorChannel.Hair2] = "ngsCOL2.hairColor2",
         };
 
+    public static string Field(Pso2ColorChannel channel) => Fields[channel];
+
     private readonly IReadOnlyDictionary<Pso2ColorChannel, Vector4> _colors;
 
     private CharacterColorPalette(IReadOnlyDictionary<Pso2ColorChannel, Vector4> colors) =>
@@ -114,7 +116,7 @@ public sealed class CharacterColorPalette
     {
         var normalized = value?.Trim().TrimStart('#');
         if (normalized?.Length != 6 ||
-            !int.TryParse(normalized, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var rgb))
+            !int.TryParse(normalized, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var rgb))
         {
             linearColor = default;
             return false;

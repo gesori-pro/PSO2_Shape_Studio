@@ -43,7 +43,9 @@ public static class AqpLoader
         // meshes disappear and vtxlList gains null entries that crash inside
         // the library. Ask the data whether the buffers are shared instead of
         // inferring it from the version.
-        if (model.objc.type > 0xC32 && model.vsetList.Count != model.meshList.Count)
+        // Disabled draws have no buffers. AML's split would leave null VTXLs in those slots.
+        var disabled = model.meshList.Any(m => m.vsetIndex == -1 && m.psetIndex == -1);
+        if (!disabled && model.objc.type > 0xC32 && model.vsetList.Count != model.meshList.Count)
         {
             model.splitVSETPerMesh();
         }
@@ -88,7 +90,22 @@ public static class AqpLoader
             var multiReference = ResolveTexture(
                 logicalTextures, logicalUvSets, availableNames, TextureSlot.Multi, sourceTextureCategory);
             var diffuse = Decode(diffuseReference?.Name);
-            var mask = Decode(maskReference?.Name);
+            // Face and hair shaders imply a sibling mask even when AQP omits its slot.
+            var face = logicalTextures.Any(t => t.Contains("face_diffuse", StringComparison.OrdinalIgnoreCase));
+            var hair = logicalTextures.Any(t => t.Contains("hair_diffuse", StringComparison.OrdinalIgnoreCase));
+            RenderTexture? Sibling(char slot)
+            {
+                if (diffuse == null) return null;
+                var stem = ChannelStem(diffuse.Name);
+                if (!stem.EndsWith("_d", StringComparison.OrdinalIgnoreCase)) return null;
+                var sibling = stem[..^1] + slot + Path.GetFileName(diffuse.Name)[stem.Length..];
+                return Decode(availableNames.FirstOrDefault(n =>
+                    Path.GetFileName(n).Equals(sibling, StringComparison.OrdinalIgnoreCase)));
+            }
+            var mask = Decode(maskReference?.Name) ?? (hair || face ? Sibling('m') : null)
+                ?? (face && diffuse?.Name.StartsWith("pl_rhd_", StringComparison.OrdinalIgnoreCase) == true ? Sibling('l') : null);
+            var alpha = logicalTextures.Any(t => t.Contains("hair_alpha", StringComparison.OrdinalIgnoreCase))
+                ? Sibling('a') : null;
             var normal = Decode(normalReference?.Name);
             var multi = Decode(multiReference?.Name);
             var usesSkinTexture = IsSkinMaterial(material.shaderNames, logicalTextures);
@@ -105,14 +122,14 @@ public static class AqpLoader
                 ResolveColorMapping(logicalTextures, usesSkinTexture, bodyColorMapping),
                 new RenderTextureUvSets(
                     diffuseReference?.UvSet ?? 0,
-                    maskReference?.UvSet ?? 0,
+                    maskReference?.UvSet ?? diffuseReference?.UvSet ?? 0,
                     normalReference?.UvSet ?? 0,
                     multiReference?.UvSet ?? 0),
-                ResolveBlendMode(material.blendType));
+                ResolveBlendMode(material.blendType), HairAlpha: alpha);
         }).ToArray();
 
-        if (model.vtxlList.Count != model.meshList.Count ||
-            model.strips.Count != model.meshList.Count)
+        if (!disabled && (model.vtxlList.Count != model.meshList.Count ||
+            model.strips.Count != model.meshList.Count))
         {
             throw new InvalidDataException(
                 $"Mesh buffers are not aligned after splitting: " +
@@ -125,11 +142,12 @@ public static class AqpLoader
         // choice below. A weight index is an index INTO the palette, and the
         // palette entry is the AQN node id; two hops, not one.
         var objectPalette = model.bonePalette.Select(value => (int)value).ToArray();
-        var meshes = new RenderMesh[model.meshList.Count];
+        var meshes = new List<RenderMesh>(model.meshList.Count);
 
-        for (var meshIndex = 0; meshIndex < meshes.Length; meshIndex++)
+        for (var meshIndex = 0; meshIndex < model.meshList.Count; meshIndex++)
         {
             var mesh = model.meshList[meshIndex];
+            if (mesh.vsetIndex == -1 && mesh.psetIndex == -1) continue;
             // Some CAST meshes reference a different VSET even with one buffer per mesh.
             if ((uint)mesh.vsetIndex >= model.vtxlList.Count || (uint)mesh.psetIndex >= model.strips.Count)
                 throw new InvalidDataException($"Mesh {meshIndex} references a missing VSET or PSET.");
@@ -184,7 +202,7 @@ public static class AqpLoader
                     $"Triangle index exceeds vertex count in mesh {meshIndex}.");
             }
 
-            meshes[meshIndex] = new RenderMesh(
+            meshes.Add(new RenderMesh(
                 positions,
                 normals,
                 uv,
@@ -198,9 +216,10 @@ public static class AqpLoader
                     : mesh.mateIndex,
                 uv2,
                 uv3,
-                (Pso2MeshPart)mesh.baseMeshDummyId);
+                (Pso2MeshPart)mesh.baseMeshDummyId));
         }
 
+        if (meshes.Count == 0) throw new InvalidDataException($"No active mesh in {sourceName}.");
         return new RenderModel(sourceName, meshes, materials, DetectBodyType(sourceName));
     }
 
@@ -319,7 +338,7 @@ public static class AqpLoader
         {
             bool MatchesSuffix(string name)
             {
-                var stem = Path.GetFileNameWithoutExtension(name);
+                var stem = ChannelStem(name);
                 return stem.EndsWith($"_{suffix}", StringComparison.OrdinalIgnoreCase);
             }
 
@@ -340,9 +359,17 @@ public static class AqpLoader
         return null;
     }
 
-    private static bool IsLogicalSlot(string name, TextureSlot slot)
+    internal static string ChannelStem(string name)
     {
         var stem = Path.GetFileNameWithoutExtension(name);
+        // Classic DDS names put the channel before the variant, e.g. _d_uu_xx or _d_mc_xx.
+        return stem.Length >= 8 && stem[^8] == '_' && stem[^6] == '_' && stem[^3] == '_'
+            ? stem[..^6] : stem;
+    }
+
+    private static bool IsLogicalSlot(string name, TextureSlot slot)
+    {
+        var stem = ChannelStem(name);
         return slot switch
         {
             TextureSlot.Diffuse => name.Contains("diffuse", StringComparison.OrdinalIgnoreCase) ||
@@ -422,13 +449,13 @@ public static class AqpLoader
         if (value.Contains("body_base")) return ["bw", "bd", "ow", "iw"];
         if (value.Contains("body_outer")) return ["ow"];
         if (value.Contains("body_skin")) return ["sk"];
-        if (value.Contains("face")) return ["fc", "f1", "f2"];
-        if (value.Contains("hair")) return ["hr"];
+        if (value.Contains("face")) return ["rhd", "hd", "fc", "f1", "f2"];
+        if (value.Contains("hair")) return ["rhr", "hr"];
         if (value.Contains("eyebrow")) return ["eb"];
         if (value.Contains("eyelash")) return ["el"];
         if (value.Contains("eye")) return ["ey"];
-        if (value.Contains("ears")) return ["ea"];
-        if (value.Contains("dental")) return ["de"];
+        if (value.Contains("ears")) return ["rea", "ea"];
+        if (value.Contains("dental")) return ["rdt", "de"];
         return [];
     }
 

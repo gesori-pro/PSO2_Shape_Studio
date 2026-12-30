@@ -1,5 +1,7 @@
 using System.Numerics;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Pso2ShapeStudio.App.Localization;
 using Pso2ShapeStudio.Rigging;
 
@@ -15,6 +17,7 @@ public partial class MainWindow
         public IReadOnlyDictionary<int, string>? Nodes { get; init; }
         public bool KeepForPreview { get; set; }
         public string? PreferredGroup { get; set; }
+        public ShapeAdjustFile? OpenedAdjust { get; set; }
         public ShapeProfile Opened { get; set; } = new();
         public ShapeProfile Saved { get; set; } = new();
         public ShapeAdjustFile? SavedAdjust { get; set; }
@@ -31,6 +34,17 @@ public partial class MainWindow
     private int _axisIndex;
     private ShapeGroupViewModel? SelectedGroup => GroupList.SelectedItem as ShapeGroupViewModel;
 
+    private bool _showOpened;
+    private bool _compareKeyDown;
+
+    private void PreviewOpened(bool show)
+    {
+        if (show == _showOpened) return;
+        _showOpened = show;
+        CompareButton.Classes.Set("comparing", show);
+        RebuildPose();
+    }
+
     private void InitializeWorkbench()
     {
         _fields = [ScaleXInput, ScaleYInput, ScaleZInput, PositionXInput, PositionYInput,
@@ -44,7 +58,36 @@ public partial class MainWindow
             };
         }
 
+        UndoButton.Click += (_, _) => UndoShapeEdit();
+        RedoButton.Click += (_, _) => RedoShapeEdit();
+        ResetCameraButton.Click += (_, _) => Viewport.ResetCamera();
+        CompareButton.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Button.IsPressedProperty)
+                PreviewOpened(CompareButton.IsPressed || _compareKeyDown);
+        };
+        AddHandler(InputElement.KeyUpEvent, (_, e) =>
+        {
+            if (e.Key != Key.F4 || !_compareKeyDown) return;
+            _compareKeyDown = false;
+            PreviewOpened(CompareButton.IsPressed);
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        Deactivated += (_, _) =>
+        {
+            _compareKeyDown = false;
+            PreviewOpened(false);
+        };
+        ClearFilterButton.Click += (_, _) =>
+        {
+            GroupFilter.Clear();
+            GroupFilter.Focus();
+        };
         GroupFilter.TextChanged += (_, _) => RefreshGroupList();
+        GroupList.SizeChanged += (_, _) =>
+        {
+            if (SelectedGroup is { } group) GroupList.ScrollIntoView(group);
+        };
         GroupList.SelectionChanged += (_, _) =>
         {
             // Changing a numeric field's range can coerce its previous value
@@ -71,8 +114,8 @@ public partial class MainWindow
             if (SelectedGroup is { } group)
                 SetAxisValue((decimal)Component(_document.Opened[group.Key], _axisIndex));
         };
-        RootLayout.SizeChanged += (_, _) => RootLayout.ColumnDefinitions[3].MaxWidth =
-            Math.Clamp(RootLayout.Bounds.Width - 494, 400, 760);
+        RootLayout.SizeChanged += (_, _) => RootLayout.ColumnDefinitions[2].MaxWidth =
+            Math.Clamp(RootLayout.Bounds.Width - 505, 400, 760);
         Viewport.CameraChanged += (_, _) => UpdateBoneMarker();
         Viewport.SizeChanged += (_, _) => UpdateBoneMarker();
     }
@@ -81,32 +124,49 @@ public partial class MainWindow
     {
         GroupHeading.Text = L(AppText.BoneGroups);
         GroupFilter.PlaceholderText = L(AppText.FindBone);
-        PreviewTitle.Text = L(AppText.ModelPreview);
-        PreviewModelHeading.Text = L(AppText.TabModels);
+        CompareLabel.Text = L(AppText.HoldOriginal);
+        SetTool(CompareButton, AppText.CompareTip);
+        ToolTip.SetTip(GroupFilter, L(AppText.FindBone) + " (Ctrl+F)");
+        SetTool(ClearFilterButton, AppText.ClearSearch, " (Esc)");
+        SetTool(ResetCameraButton, AppText.ResetCamera);
+        SetTool(UndoButton, AppText.Undo, " (Ctrl+Z)");
+        SetTool(RedoButton, AppText.Redo, " (Ctrl+Y)");
+        SetTool(CameraHelpButton, AppText.CameraHelp);
+        CameraHelpButton.Flyout = new Flyout
+        {
+            Content = new TextBlock { Text = L(AppText.CameraHelp), MaxWidth = 310,
+                TextWrapping = Avalonia.Media.TextWrapping.Wrap }
+        };
         RestoreAxis.Content = L(AppText.RestoreOpenedValue);
+
+        void SetTool(Button button, AppText key, string shortcut = "")
+        {
+            var text = L(key) + shortcut;
+            ToolTip.SetTip(button, text);
+            Avalonia.Automation.AutomationProperties.SetName(button, text);
+        }
     }
+
+    private static AppText SectionOf(ShapeGroupViewModel group) => group.Key switch
+    {
+        "clav" or "waist" or "spine2" or "hip" or "pelvis" or "hiptw" or "breast" or "breast2" or "cbreast2" => AppText.TorsoGroups,
+        "upperarm" or "upperarmtw" or "forearm" or "hand" => AppText.ArmGroups,
+        "bodyroot" or "thigh" or "thightw" or "thightw2" or "calf0" or "calf" or "foot" => AppText.LegGroups,
+        _ => AppText.CustomGroups
+    };
 
     private void RefreshGroupList(string? preferred = null)
     {
         preferred ??= SelectedGroup?.Key ?? "waist";
         var search = GroupFilter.Text?.Trim() ?? "";
-        var groups = SliderGroups.Where(group => group.Label.Contains(search, StringComparison.OrdinalIgnoreCase)
+        ClearFilterButton.IsEnabled = !string.IsNullOrEmpty(GroupFilter.Text);
+        var groups = SliderGroups.OrderBy(SectionOf).Where(group =>
+            group.Label.Contains(search, StringComparison.OrdinalIgnoreCase)
+            || L(SectionOf(group)).Contains(search, StringComparison.OrdinalIgnoreCase)
             || group.Definition.LeftBone.Contains(search, StringComparison.OrdinalIgnoreCase)
             || group.Definition.RightBone?.Contains(search, StringComparison.OrdinalIgnoreCase) == true
             || group.Definition.NodeIds.Any(bone => bone.Key.Contains(search, StringComparison.OrdinalIgnoreCase)
                 || bone.Value.ToString() == search)).ToArray();
-        var sections = groups.GroupBy(group => group.Key switch
-        {
-            "clav" or "waist" or "spine2" or "hip" or "pelvis" or "hiptw" or "breast" or "breast2" or "cbreast2" => AppText.TorsoGroups,
-            "upperarm" or "upperarmtw" or "forearm" or "hand" => AppText.ArmGroups,
-            "bodyroot" or "thigh" or "thightw" or "thightw2" or "calf0" or "calf" or "foot" => AppText.LegGroups,
-            _ => AppText.CustomGroups
-        }).OrderBy(section => section.Key);
-        groups = sections.SelectMany(section => section.Select((group, index) =>
-        {
-            group.SetSection(index == 0 ? L(section.Key) : null);
-            return group;
-        })).ToArray();
         GroupList.ItemsSource = groups;
         GroupList.SelectedItem = groups.FirstOrDefault(group => group.Key == preferred) ?? groups.FirstOrDefault();
     }
@@ -115,8 +175,11 @@ public partial class MainWindow
     {
         var dirty = IsDocumentDirty;
         DocumentName.Text = _document.Name ?? (_skeleton is null ? L(AppText.NoDocument) : SuggestedShapeFileName());
-        DocumentStatus.Text = dirty ? L(AppText.UnsavedChanges) : "";
+        ToolTip.SetTip(DocumentName, DocumentName.Text);
+        DocumentStatus.Text = L(AppText.UnsavedChanges);
         DocumentStatus.IsVisible = dirty;
+        CompareButton.IsEnabled = _skeleton is not null && Models.Any(m => m.Visible);
+        UpdateHistoryButtons();
         foreach (var (entry, part) in _castParts)
         {
             var active = part == _document;
@@ -127,15 +190,19 @@ public partial class MainWindow
         ModelSummary.Text = model?.DisplayName ?? "—";
         ToolTip.SetTip(ModelSummary, model?.Model.SourcePath);
         var group = SelectedGroup;
+        GroupSection.Text = group is null ? "" : L(SectionOf(group));
         GroupName.Text = group?.Label ?? L(AppText.NoMatchingGroups);
         BoneNames.Text = group?.Definition is { } def
             ? string.Join(" / ", new[] { def.LeftBone, def.RightBone }.OfType<string>()
                 .Select(name => def.NodeIds.TryGetValue(name, out var id) ? $"{name}  [{id}]" : name)) : "";
+        ToolTip.SetTip(GroupName, GroupName.Text);
+        ToolTip.SetTip(BoneNames, BoneNames.Text);
         TransformGrid.IsVisible = AxisDetail.IsVisible = group is not null;
-        var changed = SliderGroups.Where(g => _profile[g.Key] != _document.Saved[g.Key])
+        foreach (var g in SliderGroups) g.SetEdited(_profile[g.Key] != _document.Saved[g.Key]);
+        var changed = SliderGroups.Where(g => g.IsEdited)
             .Select(g => g.Label).ToArray();
-        ChangedGroups.Text = L(AppText.ChangedGroups, changed.Length) +
-            (changed.Length == 0 ? "" : $"  {string.Join(", ", changed)}");
+        ChangedGroups.Text = L(AppText.ChangedGroups, changed.Length);
+        ToolTip.SetTip(ChangedGroups, changed.Length == 0 ? null : string.Join(", ", changed));
         RefreshAxis();
         UpdateBoneMarker();
     }
@@ -202,7 +269,7 @@ public partial class MainWindow
         var group = SelectedGroup;
         var bone = group is null ? null : _skeleton?.Bones.FirstOrDefault(b =>
             string.Equals(b.Name, group.Definition.LeftBone, StringComparison.OrdinalIgnoreCase));
-        if (bone is null || _skinMatrices is null || bone.Index >= _skinMatrices.Count ||
+        if (SidebarTabs.SelectedItem != ShapeTab || bone is null || _skinMatrices is null || bone.Index >= _skinMatrices.Count ||
             !Models.Any(m => m.Visible) || Viewport.ProjectBone(
                 Vector3.Transform(bone.WorldBind.Translation, _skinMatrices[bone.Index])) is not { } point)
         {

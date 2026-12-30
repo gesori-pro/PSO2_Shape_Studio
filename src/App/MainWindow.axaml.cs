@@ -96,6 +96,8 @@ public partial class MainWindow : Window
         InitializeComponent();
         Title = $"PSO2 Shape Studio {DisplayVersion}";
         InitializeWorkbench();
+        InitializeSalon();
+        SidebarTabs.SelectionChanged += (_, _) => UpdateBoneMarker();
         _shapeEditTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
         _shapeEditTimer.Tick += (_, _) => CommitPendingShapeEdit();
         RebuildSliderGroups();
@@ -336,6 +338,7 @@ public partial class MainWindow : Window
     private void ApplyLanguage()
     {
         LocalizeWorkbench();
+        LocalizeSalon();
         OpenFilesButton.Content = L(AppText.OpenModels);
         OpenLocalFilesButton.Content = L(AppText.OpenLocalModelFiles);
         GameDataExpander.Header = L(AppText.GameDataHeader);
@@ -358,7 +361,6 @@ public partial class MainWindow : Window
         LoadAqmButton.Content = L(AppText.LoadAqm);
         ResetShapeButton.Content = L(AppText.ResetShape);
         SaveAqmButton.Content = L(AppText.SaveAqm);
-        CameraHelpText.Text = L(AppText.CameraHelp);
         ToolTip.SetTip(LanguageComboBox, L(AppText.LanguageTip));
         ToolTip.SetTip(BackgroundComboBox, L(AppText.BackgroundTip));
         DemoLightingCheckBox.Content = L(AppText.DemoLighting);
@@ -523,6 +525,40 @@ public partial class MainWindow : Window
 
     private void WindowKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.None && CompareButton.IsEnabled)
+        {
+            _compareKeyDown = true;
+            PreviewOpened(true);
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
+        {
+            if (SidebarTabs.SelectedItem == SalonTab)
+            {
+                SalonQuery.Focus();
+                SalonQuery.SelectAll();
+            }
+            else if (SidebarTabs.SelectedItem == ModelsTab)
+                ShowModelPicker(sender, e);
+            else
+            {
+                SidebarTabs.SelectedItem = ShapeTab;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    GroupFilter.Focus();
+                    GroupFilter.SelectAll();
+                }, DispatcherPriority.Loaded);
+            }
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Escape && GroupFilter.IsKeyboardFocusWithin)
+        {
+            GroupFilter.Clear();
+            e.Handled = true;
+            return;
+        }
         if (e.Source is TextBox || !e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             return;
@@ -563,7 +599,7 @@ public partial class MainWindow : Window
     private void UpdateCommandAvailability()
     {
         var enabled = _skeleton is not null;
-        LoadCharacterButton.IsEnabled = enabled;
+        LoadCharacterButton.IsEnabled = true;
         LoadAqmButton.IsEnabled = true;
         SaveAqmButton.IsEnabled = enabled || _document.Nodes is not null;
         ResetShapeButton.IsEnabled = enabled || _document.Nodes is not null;
@@ -573,9 +609,7 @@ public partial class MainWindow : Window
     private sealed record LoadResult(
         AqnSkeleton? Skeleton,
         IReadOnlyList<(RenderModel Model, AqmDocument? CastPart)> Models,
-        ProportionResult? Proportions,
-        CharacterColorPalette? Colors,
-        CharacterSurfaceSettings? Surface,
+        IReadOnlyList<string> Skipped,
         AqmDocument? Shape,
         int ArchiveEntryCount,
         int ArchiveDdsCount,

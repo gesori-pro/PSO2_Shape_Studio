@@ -7,7 +7,7 @@ PSO2:NGS character body shapes with outfit shape-adjust AQM files (`_sa.aqm`).
 It provides a model preview and sliders for applying, editing, and saving those
 post-adjustments without using Blender.
 
-> **Current version:** [1.7.0](https://github.com/gesori-pro/PSO2_Shape_Studio/releases/tag/v1.7.0).
+> **Current version:** [1.8.0](https://github.com/gesori-pro/PSO2_Shape_Studio/releases/tag/v1.8.0).
 > Download the latest self-contained Windows x64 build from the release page.
 
 ## Features
@@ -55,7 +55,8 @@ post-adjustments without using Blender.
 - Show or hide the ornament parts included in supported Basewear and Outerwear models.
 - Settle an outfit's FLTD cloth bones under gravity to preview how the garment hangs when the character stands still, and optionally settle it in the character creator's idle pose so it matches what the game shows there.
 - The demo lighting preview now adds a shadow map and screen-space ambient occlusion, so contact shadows and creases read the way they do in the character creator.
-- Select a bone group on the left to see its location in the 3D preview and edit its scale, position, and rotation on the right. **Open model files…** opens the game catalog. Choose **Open local files…** there to browse extracted files.
+- Choose **Add model** to search the game catalog or open local files. Select a bone group in the right panel to see its location in the preview and edit it below the list. Use `Ctrl+F` to find a group by name or bone ID.
+- Hold the comparison button or `F4` to preview the shape as it was when opened. Release to return to your edits. A dot marks groups with unsaved changes.
 - Switch the application UI between English (Global), Japanese, Korean, Simplified Chinese, and Traditional Chinese.
 - Add or override interface languages with contributor-friendly JSON files. See
   [Localization guide](LOCALIZATION.md).
@@ -83,6 +84,14 @@ Extracted model files can be opened directly without configuring a game folder.
    whenever needed.
 6. Save the resulting shape adjustment as an `_sa.aqm` file. To make the
    game use it, follow the repacking steps in the next section.
+
+### Salon and body paint
+
+1. Select the game folder and refresh the model list once. Choose **Salon → Load character file…** for the saved look, including the outfit, face, hair, makeup and accessories. Check **Keep the current outfit when opening a character** to try that look on a model you already have open.
+2. Pick **Paint 1**, **Paint 2** or **Innerwear**, search by name or ID, select a result and click **Apply**. **Remove** clears that slot. You can also try paint on an open outfit without a character file. Paint appears on exposed NGS skin.
+3. **Layer order, top first** starts with the order from the file. The first item covers the others where they overlap. Check **Hide innerwear** to hide it without clearing its slot.
+4. Use the part list to switch to face paint, hair or an accessory. Click **Face close-up** to inspect expressions. Middle-click the viewport to see the full character. Accessories without an adjustment motion have no slider preview.
+5. **Save a copy…** writes the edited character to a new file. The original stays intact. Save outfit shape edits separately as `_sa.aqm`. Missing parts are listed in the panel.
 
 ## Applying a saved _sa.aqm to the game
 

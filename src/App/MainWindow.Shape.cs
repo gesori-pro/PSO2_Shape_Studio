@@ -169,6 +169,13 @@ public partial class MainWindow : Window
         var before = _pendingShapeEdit;
         _pendingShapeEdit = null;
         RecordShapeEdit(before);
+        UpdateHistoryButtons();
+    }
+
+    private void UpdateHistoryButtons()
+    {
+        UndoButton.IsEnabled = _pendingShapeEdit is not null || _shapeUndo.Count > 0;
+        RedoButton.IsEnabled = _pendingShapeEdit is null && _shapeRedo.Count > 0;
     }
 
     private void RecordShapeEdit(ShapeHistoryState before)
@@ -238,6 +245,7 @@ public partial class MainWindow : Window
         _profile = document.Draft?.Profile.Clone() ?? _shapeAdjust?.ToProfile(ActiveShapeGroups()) ?? new ShapeProfile();
         if (document.Draft is null)
         {
+            document.OpenedAdjust = _shapeAdjust;
             document.Opened = _profile.Clone();
             document.Saved = _profile.Clone();
         }
@@ -315,9 +323,12 @@ public partial class MainWindow : Window
         }
 
         var activeGroups = ActiveShapeGroups();
-        if (_shapeAdjust is not null)
+        var profile = _showOpened ? _document.Opened : _profile;
+        var shape = _showOpened ? _document.OpenedAdjust : _shapeAdjust;
+        if (shape is not null)
         {
-            foreach (var entry in _shapeAdjust.EditedBones(_profile, activeGroups).Values)
+            var adjustments = _showOpened ? shape.Adjustments : shape.EditedBones(profile, activeGroups);
+            foreach (var entry in adjustments.Values)
             {
                 composer.SetShape(entry.Name, new BoneDelta(
                     entry.Scale ?? Vector3.One,
@@ -328,7 +339,7 @@ public partial class MainWindow : Window
         else
         {
             foreach (var group in activeGroups)
-                ShapeSliders.ApplyGroup(composer, group, _profile[group.Key]);
+                ShapeSliders.ApplyGroup(composer, group, profile[group.Key]);
         }
 
         var pose = composer.Build();
@@ -346,8 +357,8 @@ public partial class MainWindow : Window
                 : _cloth.Settle(pose.WorldMatrices, idle.Apply(_skeleton, pose)));
         }
 
-        Viewport.SetSkinMatrices(pose.SkinMatrices);
-        _skinMatrices = pose.SkinMatrices;
+        _skinMatrices = _salon == null ? pose.SkinMatrices : SalonRig.Pose(_skeleton, pose, _salon.Rigs);
+        Viewport.SetSkinMatrices(_skinMatrices);
         UpdateGroundLift();
     }
 
@@ -396,7 +407,7 @@ public partial class MainWindow : Window
     {
         var lift = _skeleton is not null && _skinMatrices is not null
             ? GroundContact.Lift(
-                Models.Where(entry => entry.Visible).Select(entry => entry.Model),
+                Models.Where(entry => entry.Visible && !_salonEntries.ContainsKey(entry)).Select(entry => entry.Model),
                 _skeleton,
                 _skinMatrices)
             : null;

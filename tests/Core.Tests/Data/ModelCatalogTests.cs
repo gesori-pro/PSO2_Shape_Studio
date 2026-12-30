@@ -47,6 +47,14 @@ public sealed class ModelCatalogTests
         Assert.Equal(expected, ModelCatalog.RefineWearType(objectType, japanese, english));
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(20000, false)]
+    [InlineData(30000, false)]
+    [InlineData(217300, true)]
+    public void SetwearLinksIgnoreEmptyOuterwear(int? id, bool loaded) =>
+        Assert.Equal(loaded, SalonIndex.HasOuterwear(id));
+
     [Fact]
     public void Search_WithWearWhitelist_ExcludesOtherCategories()
     {
@@ -74,6 +82,7 @@ public sealed class ModelCatalogTests
             Assert.Equal("Venatrix Body", Assert.Single(catalog.Search("베나트릭스")).NameEnglish);
             Assert.Equal(400940, Assert.Single(catalog.Search("", 1, ["cast_arms"], ngsCastOnly: true)).Id);
             Assert.Equal(2, catalog.Search("", 100, ["cast_arms"]).Count);
+            Assert.Equal(400940, Assert.Single(catalog.Search("", 1, ["cast_arms"], preferNgs: true)).Id);
             Assert.Equal("cast_arms", catalog.FindWearByFile("pl_am_400940_ex.ice")?.ObjectType);
             Assert.Equal("cast_body", catalog.FindWearByFile("pl_bd_400940.ice")?.ObjectType);
             Assert.Equal("cast_legs", catalog.FindWearByFile("pl_lg_400940.ice")?.ObjectType);

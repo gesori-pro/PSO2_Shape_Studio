@@ -309,7 +309,7 @@ public partial class MainWindow : Window
         // Ground contact belongs to the piece carrying the footwear, so it
         // comes from the selected item; linked outerwear stores -1 there.
         await LoadPathsAsync(
-            models.Select(model => model.Path), mappings, selected.Record.LegLength);
+            models.Select(model => model.Path), mappings, selected.Record.LegLength, optionalPartners: true);
 
         // A searched outfit should come up wearing skin, not gray flesh. If
         // neither skin set made it to the viewport (first run, or an earlier
@@ -354,7 +354,7 @@ public partial class MainWindow : Window
         }
 
         Add("innerwear", record.LinkedInnerId);
-        Add("outerwear", record.LinkedOuterId);
+        if (SalonIndex.HasOuterwear(record.LinkedOuterId)) Add("outerwear", record.LinkedOuterId);
         return paths;
     }
 
@@ -507,6 +507,8 @@ public partial class MainWindow : Window
         {
             var result = await Task.Run(() => ModelCatalog.BuildFromGame(locator, CatalogPath));
             _catalog = new ModelCatalog(result.DatabasePath);
+            _salonData = default;
+            ResetSalonSearch();
             SearchModelsButton.IsEnabled = true;
             DataFolderValidationText.Text = L(
                 AppText.CacheCompletedInline, result.RecordCount, result.Elapsed.TotalSeconds);

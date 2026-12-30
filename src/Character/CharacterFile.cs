@@ -54,6 +54,14 @@ public sealed class CharacterFile
         set => Write(_layout[field], value);
     }
 
+    public CharacterFile Copy() => new((byte[])_body.Clone(), Version, _layout);
+
+    public string? FindField(string suffix) => Contains(suffix) ? suffix :
+        Fields.FirstOrDefault(key => key.EndsWith("." + suffix, StringComparison.Ordinal));
+
+    public int Number(string suffix) =>
+        FindField(suffix) is { } field ? Convert.ToInt32(this[field]) : 0;
+
     public bool Contains(string field) => _layout.ContainsKey(field);
 
     public static bool IsSupportedPath(string path) =>
@@ -103,7 +111,7 @@ public sealed class CharacterFile
         return new CharacterFile(body, version, layout);
     }
 
-    public void Save(string path)
+    public void Save(string path, bool overwrite = true)
     {
         var encrypted = CharacterCipher.Encrypt(_body, DeriveKey(_body.Length));
         var output = new byte[16 + encrypted.Length];
@@ -112,7 +120,8 @@ public sealed class CharacterFile
         BinaryPrimitives.WriteUInt32LittleEndian(output.AsSpan(8, 4), Crc32(encrypted));
         BinaryPrimitives.WriteInt32LittleEndian(output.AsSpan(12, 4), 0);
         encrypted.CopyTo(output, 16);
-        File.WriteAllBytes(path, output);
+        using var stream = new FileStream(path, overwrite ? FileMode.Create : FileMode.CreateNew, FileAccess.Write);
+        stream.Write(output);
     }
 
     public Dictionary<string, object> ToDictionary() =>

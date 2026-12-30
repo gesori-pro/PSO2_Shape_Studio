@@ -130,6 +130,13 @@ public sealed partial class ModelViewport
         uniform sampler2D uMuscleNormalTexture;
         uniform bool uHasMuscleMulti;
         uniform sampler2D uMuscleMultiTexture;
+        uniform bool uHasPaint;
+        uniform bool uHasHairAlpha;
+        uniform float uEyeGlint;
+        uniform sampler2D uPaintColor;
+        uniform sampler2D uPaintMask;
+        uniform sampler2D uPaintNormal;
+        uniform sampler2D uPaintMulti;
         uniform int uDiffuseUvSet;
         uniform int uMaskUvSet;
         uniform int uNormalUvSet;
@@ -140,7 +147,7 @@ public sealed partial class ModelViewport
         uniform vec4 uColor4;
         uniform vec4 uColorChannels;
         uniform bool uMultiplyColor;
-        uniform float uAlphaCutoff;
+        uniform vec2 uAlphaParams; // cutout threshold, density
         uniform int uBlendMode;
         uniform bool uUseShadow;
         uniform mat4 uShadowMatrix;
@@ -235,6 +242,8 @@ public sealed partial class ModelViewport
                     texture(uMuscleNormalTexture, normalUv).xyz,
                     uMuscularity);
             }
+            if (uHasPaint && uSkinMaterial)
+                encodedNormal = encodedNormal * (1.0 - texture(uPaintMask, vUv1).g) + texture(uPaintNormal, vUv1).rgb;
             vec3 tangentNormal = encodedNormal * 2.0 - 1.0;
             vec3 positionDx = dFdx(vPosition);
             vec3 positionDy = dFdy(vPosition);
@@ -280,6 +289,8 @@ public sealed partial class ModelViewport
             {
                 alpha = mix(alpha, texture(uMuscleNormalTexture, normalUv).a, uMuscularity);
             }
+            if (uHasPaint && uSkinMaterial && texture(uPaintMask, vUv1).g > 0.0)
+                alpha = alpha * (1.0 - texture(uPaintMask, vUv1).g) + texture(uPaintNormal, vUv1).a;
             return alpha;
         }
 
@@ -311,9 +322,68 @@ public sealed partial class ModelViewport
             return tint * wrap + vec3(clamp(ndl, 0.0, 1.0) * occlusion * (1.0 - soft));
         }
 
+        // 1103 uses UV1 for alternating strands and UV2 for the direction of the locks.
+        float hairTexel(vec2 cell)
+        {
+            vec3 h = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
+            h += dot(h, h.yzx + 33.33);
+            return 0.5 + (mod(cell.x + cell.y, 2.0) - 0.5) * fract((h.x + h.y) * h.z);
+        }
+
+        float hairNoise(vec2 scale)
+        {
+            vec2 uv = vUv1 * scale - 0.5;
+            vec2 p = floor(uv), f = fract(uv);
+            float a = mix(hairTexel(p), hairTexel(p + vec2(1.0, 0.0)), f.x);
+            float b = mix(hairTexel(p + vec2(0.0, 1.0)), hairTexel(p + 1.0), f.x);
+            // Fade subpixel strands to the mean instead of flickering during a camera move.
+            return mix(mix(a, b, f.y), 0.5, smoothstep(0.5, 2.0, fwidth(uv.x)));
+        }
+
+        vec3 hairShade(vec3 color, vec4 multi, vec3 normal, vec3 vertexNormal, vec3 view)
+        {
+            vec3 across = dFdx(vPosition) * dFdy(vUv2.y) - dFdy(vPosition) * dFdx(vUv2.y);
+            vec3 along = cross(vertexNormal, across);
+            vec3 t = dot(along, along) > 1e-20 ? normalize(along) : vec3(0.0, 1.0, 0.0);
+            float strands = hairNoise(vec2(2048.0, 8.0));
+            float locks = hairNoise(vec2(125.0, 2.0));
+            float rim = 1.0 - pow(clamp(abs(dot(view, cross(t, vertexNormal))), 0.0, 1.0), 1.5);
+            float jitter = 0.5 * pow(locks, 0.75) + strands * 1.625 - 0.75;
+            t = normalize(t + 0.25 * jitter * vertexNormal);
+            float vt = clamp(dot(view, t), -1.0, 1.0);
+            vec3 strandNormal = view - vt * t;
+            vec3 n = dot(strandNormal, strandNormal) > 1e-8 ? normalize(strandNormal) : normal;
+            vec3 sun = normalize(uLightDirection);
+            float tl = dot(t, sun);
+            float sl = sqrt(max(0.0, 1.0 - tl * tl));
+            float sv = sqrt(max(0.0, 1.0 - vt * vt));
+            float nl = dot(n, sun);
+            float shadow = clamp(dot(normal, sun), 0.0, 1.0);
+            float ao = multi.b * gScreenAo * (1.0 - rim * (1.0 - strands));
+            float rough = max(multi.g, 0.01);
+            float cosine = clamp(sl * sv - vt * tl, 0.000001, 1.0);
+            float exponent = max(2.0 / (rough * rough) - 2.0, 0.001);
+            vec3 tinted = ALBEDO_SCALE * color * (1.0 - rim * rim * 0.2 * (1.0 - strands));
+            float gate = max(multi.a - 0.02, 0.0);
+            vec3 glow = pow((0.995 * tinted * tinted + 0.005) * gate * gate * 75.0, vec3(1.3)) / EXPOSURE;
+            vec3 base = tinted * (1.0 - gate);
+            vec3 spec = 0.048 * exp(-2.0 * rough) *
+                (pow(cosine, exponent) + pow(max(base, vec3(1e-6)), vec3(0.25)) * pow(cosine, exponent / 24.0));
+            vec3 diffuse = base * (0.5 + 0.25 * (sl + abs(nl))) * shadow +
+                base * base * (0.25 + 0.25 * nl) * gShadow;
+            vec3 dir = vec3(n.x, n.y, -n.z);
+            vec3 ambient = 0.5 * (textureLod(uGameEnvironment, dir, 0.5).rgb +
+                textureLod(uGameEnvironment, -dir, 0.5).rgb) + SKY_COLOR * (0.5 + 0.5 * n.y);
+            float lamp = HEADLIGHT / ((1.0 + HEADLIGHT_ATTENUATION * length(uCameraPosition - vPosition)) * EXPOSURE);
+            vec3 indirect = ambient * (1.0 - 0.5 * abs(n.y)) + vec3(lamp * sv / (2.0 * PI));
+            return SUN_STRENGTH * ao * gShadow * (diffuse / PI + spec * shadow)
+                   + base * indirect * (0.5 + 0.5 * ao) + glow;
+        }
+
         vec3 gameShade(vec3 colorized, vec4 multi, vec3 n, vec3 vertexNormal)
         {
             vec3 v = normalize(uCameraPosition - vPosition);
+            if (uHasHairAlpha) return hairShade(colorized, multi, n, vertexNormal, v);
 
             // The normal map's alpha marks soft areas: at or below one half
             // they wrap by the full amount, fading out towards one.
@@ -417,6 +487,16 @@ public sealed partial class ModelViewport
         void main()
         {
             vec3 geometryNormal = normalize(vNormal);
+            if (uEyeGlint != 0.0)
+            {
+                vec3 view = normalize(uCameraPosition - vPosition);
+                vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), view));
+                vec2 uv = vec2(dot(geometryNormal, right), dot(geometryNormal, cross(view, right))) * 0.5 + 0.5;
+                uv = (uv - 0.5) * abs(uEyeGlint) + 0.5;
+                vec3 glint = texture(uDiffuseTexture, uv + vec2(0.05 * 0.5276 * sign(uEyeGlint), 0.0)).rgb;
+                FragColor = vec4(uDemoLighting ? 2.0 * glint : srgbEncode(2.0 * glint), 0.6);
+                return;
+            }
             vec3 normal = geometryNormal;
             if (uHasNormal)
             {
@@ -438,6 +518,7 @@ public sealed partial class ModelViewport
             vec4 albedo = uHasTexture
                 ? texture(uDiffuseTexture, selectUv(uDiffuseUvSet))
                 : uBaseColor;
+            if (uHasHairAlpha) albedo.a = texture(uMuscleDiffuseTexture, vUv1).r;
             if (uSkinMaterial && uHasMuscleDiffuse)
             {
                 albedo = mix(
@@ -457,6 +538,9 @@ public sealed partial class ModelViewport
                 }
                 albedo.rgb = colorize(albedo.rgb, mask * uColorChannels);
             }
+            if (uHasPaint)
+                albedo.rgb = srgbDecode(srgbEncode(albedo.rgb) * (1.0 - texture(uPaintMask, vUv1).r)
+                                        + texture(uPaintColor, vUv1).rgb);
             vec3 colorized = albedo.rgb;
             // PSO2's ObjectCustomPS constant u_SkinWet is the signed
             // character skinGloss value normalized by 127. The captured skin
@@ -466,10 +550,11 @@ public sealed partial class ModelViewport
                 : 0.0;
             float wet = max(skinWet, 0.0);
             albedo.rgb *= 1.0 - 0.2 * wet;
+            albedo.a = clamp(albedo.a * uAlphaParams.y, 0.0, 1.0);
             // 0=opaque, 1=cutout/hollow, 2=blendalpha, 3=add. Cutout uses
             // PSO2's strict "above threshold" rule, so alpha zero is rejected
             // even when the stored cutoff is zero.
-            if (uBlendMode == 1 && albedo.a <= uAlphaCutoff)
+            if (uBlendMode == 1 && albedo.a <= uAlphaParams.x)
             {
                 discard;
             }
@@ -491,6 +576,8 @@ public sealed partial class ModelViewport
                     texture(uMuscleMultiTexture, selectUv(uMultiUvSet)),
                     uMuscularity);
             }
+            if (uHasPaint && uSkinMaterial && texture(uPaintMask, vUv1).b > 0.0)
+                multi = multi * (1.0 - texture(uPaintMask, vUv1).b) + texture(uPaintMulti, vUv1);
             float outputAlpha = uBlendMode == 2 || uBlendMode == 3 ? albedo.a : 1.0;
             if (uDemoLighting && uGameMaterial)
             {
@@ -529,7 +616,7 @@ public sealed partial class ModelViewport
             roughness *= 1.0 - 0.7 * wet;
             float dry = max(-skinWet, 0.0);
             roughness = mix(roughness, 1.0, dry);
-            float metallic = multi.r;
+            float metallic = uHasHairAlpha ? 0.0 : multi.r;
             vec3 viewDirection = normalize(uCameraPosition - vPosition);
             vec3 halfDirection = normalize(lightDirection + viewDirection);
             float specularPower = mix(96.0, 6.0, roughness);

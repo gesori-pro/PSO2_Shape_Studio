@@ -112,7 +112,7 @@ public sealed partial class ModelViewport
         api.Uniform1(_skinMaterialLocation, 0);
         api.Uniform4(_colorChannelsLocation, 0f, 0f, 0f, 0f);
         api.Uniform1(_multiplyColorLocation, 0);
-        api.Uniform1(_alphaCutoffLocation, 0f);
+        api.Uniform2(_alphaParamsLocation, 0f, 1f);
         api.Uniform1(_blendModeLocation, (int)MaterialBlendMode.AlphaBlend);
         api.DepthMask(true);
         api.Enable(EnableCap.Blend);
@@ -155,7 +155,7 @@ public sealed partial class ModelViewport
         api.Uniform1(_skinMaterialLocation, 0);
         api.Uniform4(_colorChannelsLocation, 0f, 0f, 0f, 0f);
         api.Uniform1(_multiplyColorLocation, 0);
-        api.Uniform1(_alphaCutoffLocation, 0f);
+        api.Uniform2(_alphaParamsLocation, 0f, 1f);
         api.Uniform1(_blendModeLocation, (int)MaterialBlendMode.AlphaBlend);
         api.DepthMask(false);
         api.Enable(EnableCap.Blend);

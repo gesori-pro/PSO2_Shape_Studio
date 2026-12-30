@@ -228,24 +228,7 @@ public partial class ModelViewport
         api.DepthMask(true);
         api.Disable(EnableCap.Blend);
         api.Clear((uint)ClearBufferMask.DepthBufferBit);
-        api.UseProgram(_shadowProgram);
-        api.UniformMatrix4(_shadowViewProjectionLocation, 1, false, (float*)&viewProjection);
-        api.UniformMatrix4(_shadowModelTransformLocation, 1, false, (float*)&modelTransform);
-        api.Uniform1(_shadowUseSkinningLocation, 1);
-        api.Uniform1(_shadowDiffuseLocation, 0);
-        api.ActiveTexture(TextureUnit.Texture0);
-        foreach (var mesh in meshes)
-        {
-            if (mesh.BlendMode == MaterialBlendMode.Additive) continue;
-            api.Uniform1(_shadowBlendModeLocation, mesh.BlendMode == MaterialBlendMode.AlphaBlend ? 4 : (int)mesh.BlendMode);
-            api.Uniform1(_shadowAlphaCutoffLocation, mesh.AlphaCutoff);
-            api.Uniform1(_shadowHasTextureLocation, mesh.Texture != 0 ? 1 : 0);
-            api.Uniform1(_shadowUvSetLocation, mesh.TextureUvSets.Diffuse);
-            api.BindTexture(TextureTarget.Texture2D, mesh.Texture);
-            api.BindBufferBase(BufferTargetARB.UniformBuffer, 0, mesh.BoneBuffer);
-            api.BindVertexArray(mesh.VertexArray);
-            api.DrawElements(PrimitiveType.Triangles, mesh.IndexCount, DrawElementsType.UnsignedInt, null);
-        }
+        DrawDepthMeshes(api, viewProjection, modelTransform, meshes);
 
         Matrix4x4.Invert(viewProjection, out var inverse);
         api.Disable(EnableCap.DepthTest);

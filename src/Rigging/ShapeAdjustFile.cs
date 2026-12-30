@@ -404,7 +404,7 @@ public sealed class ShapeAdjustFile
         return key;
     }
 
-    private static int[] DecodeFrames(MKEY key)
+    internal static int[] DecodeFrames(MKEY key)
     {
         if (key.frameTimings.Count == 0)
         {

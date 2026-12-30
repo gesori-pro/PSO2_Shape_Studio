@@ -271,7 +271,7 @@ public partial class OptionsWindow : Window
     private static string NormalizeHex(string? value) =>
         (value ?? "").Trim().TrimStart('#').ToUpperInvariant();
 
-    private static void UpdateColorPreview(string? value, Border preview)
+    internal static void UpdateColorPreview(string? value, Border preview)
     {
         var normalized = NormalizeHex(value);
         preview.Background = CharacterColorPalette.TryParseSrgbHex(normalized, out _)

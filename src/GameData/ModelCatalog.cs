@@ -53,9 +53,7 @@ public sealed class ModelCatalog
         """;
 
     /// <summary>
-    /// The only object types the search UI offers. Everything else stays in
-    /// the catalog (the skin dictionary feeds the texture path, for one) but
-    /// never comes back from a search.
+    /// Categories offered by Add model. The salon selects its own slot categories.
     /// </summary>
     public static readonly IReadOnlyList<string> WearObjectTypes =
         ["basewear", "outerwear", "setwear", "costume", "cast_body", "cast_arms", "cast_legs"];
@@ -100,7 +98,8 @@ public sealed class ModelCatalog
         string query,
         int limit = 100,
         IReadOnlyCollection<string>? objectTypes = null,
-        bool ngsCastOnly = false)
+        bool ngsCastOnly = false,
+        bool preferNgs = false)
     {
         if (limit is < 1 or > 1000)
         {
@@ -152,7 +151,7 @@ public sealed class ModelCatalog
             FROM objects
             {(predicates.Count == 0 ? "" : "WHERE " + string.Join(" AND ", predicates))}
             ORDER BY CASE WHEN CAST(id AS TEXT) = $query THEN 0 ELSE 1 END,
-                     object_type, id
+                     {(preferNgs ? "(id >= 100000) DESC," : "")} object_type, id
             LIMIT $limit
             """;
         command.Parameters.AddWithValue("$query", query ?? "");

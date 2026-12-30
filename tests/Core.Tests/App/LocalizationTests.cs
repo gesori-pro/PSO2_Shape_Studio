@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Pso2ShapeStudio.App.Localization;
+using Pso2ShapeStudio.GameData;
 
 namespace Pso2ShapeStudio.Core.Tests.App;
 
@@ -60,6 +61,24 @@ public sealed partial class LocalizationTests
     }
 
     [Fact]
+    public void SalonListsAndWearCategoriesAreUsableInEveryLanguage()
+    {
+        foreach (var option in AppLocalizer.AvailableLanguages)
+        {
+            var language = option.Language;
+            foreach (var type in ModelCatalog.WearObjectTypes)
+                Assert.NotEqual(type, AppLocalizer.ObjectTypeName(language, type));
+            foreach (var (key, count) in new[] { (AppText.SalonExpressions, 11), (AppText.SalonChannels, 18),
+                         (AppText.SalonGroups, 4), (AppText.SalonTransforms, 3) })
+            {
+                var labels = AppLocalizer.Text(language, key).Split(',');
+                Assert.Equal(count, labels.Length);
+                Assert.All(labels, label => Assert.False(string.IsNullOrWhiteSpace(label)));
+            }
+        }
+    }
+
+    [Fact]
     public void EveryRepositoryLocaleIsCompleteAndKeepsEnglishPlaceholders()
     {
         var localesDirectory = Path.Combine(AppContext.BaseDirectory, "locales");
@@ -100,6 +119,8 @@ public sealed partial class LocalizationTests
             Assert.Equal(englishShapeNames.Keys.Order().ToArray(), shapeNames.Keys.Order().ToArray());
             Assert.Equal(englishObjectTypes.Keys.Order().ToArray(), objectTypes.Keys.Order().ToArray());
 
+            Assert.All(strings.Values.Concat(shapeNames.Values).Concat(objectTypes.Values),
+                value => Assert.False(string.IsNullOrWhiteSpace(value)));
             foreach (var (key, english) in englishStrings)
             {
                 Assert.Equal(Placeholders(english), Placeholders(strings[key]));
